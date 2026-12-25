@@ -51,14 +51,14 @@ local REPLAY_VERSION = 3
 ---@field timestamp integer The time the replay got created as a system dependent timestamp; this denotes the start time
 ---@field stacks StackMetadata[]
 ---@field stageId string? The stage that was picked for the match on the machine saving the replay
----@field winnerIndex integer? index of players that won the match; nil if incomplete or the match concluded with a tie
+---@field winnerIndex integer? index of the stack that won the match, the first of its team in a match with teams; nil if incomplete or the match concluded with a tie
 ---@field winnerId integer? publicId of the player that won the match; negative if unknown; nil if incomplete or the match concluded with a tie
 ---@field ranked boolean? If the match counted towards a ladder
 ---@field incomplete boolean? If the match was finished by an abort
 ---@field completed boolean? If the match that is represented by the replay has already finished
 ---@field gameId integer? The identifier for the game on the server it was played on
 ---@field duration integer? How long the game took in frames
----@field gameModeName ("timeattack" | "endless" | "vsSelf" | "training" | "challenge" | "VS" | "puzzle")?
+---@field gameModeName ("timeattack" | "endless" | "vsSelf" | "training" | "challenge" | "VS" | "puzzle" | "freeForAll")?
 
 ---@class ReplayV3
 ---@field engineVersion string The engine version the replay was generated with
@@ -118,7 +118,13 @@ function ReplayV3:generateFileName()
   local filename = "v" .. self.engineVersion .. "-"
   filename = filename .. string.format("%04d-%02d-%02d-%02d-%02d-%02d", time.year, time.month, time.day, time.hour, time.min, time.sec)
 
-  for i, player in ipairs(self.metadata.stacks) do
+  local namedPlayers = self.metadata.stacks
+  if self.metadata.gameModeName == "freeForAll" then
+    filename = filename .. "-" .. #self.stacks .. "-players"
+    namedPlayers = {}
+  end
+
+  for i, player in ipairs(namedPlayers) do
     local stack = self.stacks[player.stackIndex]
     if stack.stackType == ReplayV3.stackTypes.Stack then
       ---@cast stack ReplayStack
@@ -160,7 +166,7 @@ function ReplayV3:generateFileName()
   return filename
 end
 
----@param outcome (0 | 1 | 2 | nil)
+---@param outcome integer? index of the stack that won, the first of its team in a match with teams, 0 for a tie, nil for an aborted game
 function ReplayV3:setOutcome(outcome)
   if outcome == nil then
     self.metadata.incomplete = true
@@ -184,6 +190,21 @@ function ReplayV3:setOutcome(outcome)
   self.metadata.completed = true
 end
 
+-- Returns whether the stack won the replay's match, alone or with its team
+---@param replay ReplayV3
+---@param stackIndex integer
+---@return boolean
+function ReplayV3.isWinner(replay, stackIndex)
+  local winnerIndex = tonumber(replay.metadata.winnerIndex)
+  if not winnerIndex then
+    return false
+  elseif not replay.rules.teams then
+    return winnerIndex == stackIndex
+  end
+  local winningTeam = tableUtils.first(replay.rules.teams, function(team) return tableUtils.indexOf(team, winnerIndex) end)
+  return winningTeam ~= nil and tableUtils.indexOf(winningTeam, stackIndex) ~= nil
+end
+
 ---@param pathSeparator ("/" | "\\")
 function ReplayV3:generatePath(pathSeparator)
   local now = os.date("*t", self.metadata.timestamp)
@@ -202,6 +223,8 @@ function ReplayV3:generatePath(pathSeparator)
     path = path .. sep .. "Training"
   elseif self.metadata.gameModeName == "challenge" then
     path = path .. sep .. "Challenge Mode"
+  elseif self.metadata.gameModeName == "freeForAll" then
+    path = path .. sep .. "Free For All"
   elseif self.metadata.gameModeName == "VS" then
     local names = {}
     for i, player in ipairs(self.metadata.stacks) do
@@ -234,10 +257,10 @@ function ReplayV3.finalizeReplay(match, replay)
     if match.aborted then
       replay:setOutcome()
     else
-      local winners = match:getWinners()
-      if #winners == 1 then
-        replay:setOutcome(tableUtils.indexOf(match.stacks, match.winners[1]))
-      elseif #winners > 1 then
+      local winningTeam = match:getWinningTeam()
+      if winningTeam then
+        replay:setOutcome(tableUtils.indexOf(match.stacks, winningTeam[1]))
+      elseif #match:getWinners() > 1 then
         replay:setOutcome(0)
       end
     end

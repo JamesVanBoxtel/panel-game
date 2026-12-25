@@ -297,6 +297,64 @@ function ServerProtocol.startMatch(roomNumber, replay)
   }
 end
 
+---@param room FreeForAllRoom
+---@param secondsUntilMatch number? nil during a match and while there are too few players for one
+---@return {messageType: table, messageText: ServerMessage}
+function ServerProtocol.updateFreeForAllRoom(room, secondsUntilMatch)
+  local players = {}
+  for i, player in ipairs(room.players) do
+    players[i] = {
+      name = player.name,
+      publicId = player.publicPlayerID,
+      winCount = room.win_counts[i],
+      characterId = player.character,
+    }
+  end
+
+  return {
+    messageType = msgTypes.jsonMessage,
+    messageText = {
+      sender = "room",
+      senderId = room.roomNumber,
+      type = "freeForAllRoomUpdate",
+      content = {players = players, secondsUntilMatch = secondsUntilMatch, isMatchRunning = room.game ~= nil},
+    },
+  }
+end
+
+-- Tells the client to load a match of the free for all room, which beginMatch then starts the clock of
+---@param roomNumber integer
+---@param matchNumber integer
+---@param hasBegun boolean if the clock already runs, so there is no beginMatch
+---@param replay ReplayV3
+---@return {messageType: table, messageText: ServerMessage}
+function ServerProtocol.loadMatch(roomNumber, matchNumber, hasBegun, replay)
+  return {
+    messageType = msgTypes.jsonMessage,
+    messageText = {
+      sender = "room",
+      senderId = roomNumber,
+      type = "matchLoad",
+      content = {matchNumber = matchNumber, hasBegun = hasBegun, replay = replay},
+    },
+  }
+end
+
+---@param roomNumber integer
+---@param matchNumber integer
+---@return {messageType: table, messageText: ServerMessage}
+function ServerProtocol.beginMatch(roomNumber, matchNumber)
+  return {
+    messageType = msgTypes.jsonMessage,
+    messageText = {
+      sender = "room",
+      senderId = roomNumber,
+      type = "matchBegin",
+      content = {matchNumber = matchNumber},
+    },
+  }
+end
+
 ---@class LobbyStateV2Message : ServerMessage
 ---@field content LobbyStateV2
 
@@ -557,7 +615,7 @@ local abortGameTemplate = {
   content = { source = nil }
 }
 
----@param source ServerPlayer who requested the abort
+---@param source ServerPlayer who requested the abort or fell too far behind
 ---@param reason string? additional information to localize; may be nil for 1p aborts
 function ServerProtocol.sendGameAbort(source, reason)
   local abortGameMessage = abortGameTemplate

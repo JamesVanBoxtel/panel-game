@@ -1,4 +1,5 @@
 local class = require("common.lib.class")
+local consts = require("common.engine.consts")
 local GameModes = require("common.data.GameModes")
 local logger = require("common.lib.logger")
 local StackBehaviours = require("common.data.StackBehaviours")
@@ -15,15 +16,14 @@ local LevelPresets    = require("common.data.LevelPresets")
 ---@field winnerId integer?
 ---@field winnerIndex integer?
 ---@field ranked boolean
----@field package inputs string[][]
+---@field inputs string[][] by player number
 ---@field package outcomeReports integer[]
 ---@field package gameOverClocks table<integer, integer> by player number, the frame each client's game was decided on
 ---@field complete boolean
 ---@field creationTime integer
 local Game = class(
 ---@param players ServerPlayer[]
----@param id integer?
-function(self, players, id)
+function(self, players)
   self.seed = math.random(1, 9999999)
   self.players = players
   self.inputs = {}
@@ -31,7 +31,6 @@ function(self, players, id)
   for i = 1, #players do
     self.inputs[i] = {}
   end
-  self.id = id
   self.outcomeReports = {}
   self.gameOverClocks = {}
   self.complete = false
@@ -46,48 +45,11 @@ function Game.createFromRoomState(room)
   local roomIsRanked, reasons = room:rating_adjustment_approved()
   game.ranked = roomIsRanked
 
-  local replayPanelSource = {
-    sourceType = 3,
-    seed = game.seed,
-    shockEnabled = room.gameMode.stackInteraction ~= GameModes.StackInteractions.NONE,
-  }
-
-  local replay = ReplayV3(ENGINE_VERSION, room.gameMode.matchRules, replayPanelSource)
-  replay:setStage(room.stageId)
-  replay:setRanked(game.ranked)
-  replay.metadata.gameModeName = room.gameMode.name
+  game:createReplay(room.gameMode, room.stageId)
+  local replay = game.replay
 
   for i, player in ipairs(room.players) do
-    ---@type ReplayStack
-    local stack = {
-      inputMethod = player.inputMethod,
-      inputs = "",
-      levelData = player.levelData or LevelPresets.getModern(player.level),
-      stackType = 1,
-      stackBehaviours = StackBehaviours.getDefault(),
-    }
-
-    replay.stacks[i] = stack
-    game.replayStacks[i] = stack
-
-    ---@type StackMetadata
-    local metadata = {
-      stackIndex = i,
-      characterId = player.character,
-      panelId = player.panels_dir,
-      name = player.name,
-      publicId = player.publicPlayerID,
-      wins = room.win_counts[i],
-    }
-
-    if stack.levelData.frameConstants.GARBAGE_HOVER then
-      metadata.level = player.level
-    else
-      -- TODO: https://github.com/panel-attack/panel-game/issues/602
-      metadata.difficulty = player.level
-    end
-
-    replay.metadata.stacks[i] = metadata
+    game:addStackToReplay(i, player.levelData or LevelPresets.getModern(player.level), player.level, room.win_counts[i])
   end
 
   if room.gameMode.stackInteraction == GameModes.StackInteractions.SELF then
@@ -114,9 +76,62 @@ function Game.createFromRoomState(room)
     end
   end
 
-  game.replay = replay
-
   return game
+end
+
+-- Creates the game's replay, which holds no stacks yet
+---@param gameMode table only the data portion of the game mode
+---@param stageId string
+function Game:createReplay(gameMode, stageId)
+  local replayPanelSource = {
+    sourceType = 3,
+    seed = self.seed,
+    shockEnabled = gameMode.stackInteraction ~= GameModes.StackInteractions.NONE,
+  }
+
+  self.replay = ReplayV3(ENGINE_VERSION, gameMode.matchRules, replayPanelSource)
+  self.replay:setStage(stageId)
+  self.replay:setRanked(self.ranked)
+  self.replay.metadata.gameModeName = gameMode.name
+end
+
+---@param playerNumber integer
+---@param levelData LevelData
+---@param level integer display property for the level data
+---@param winCount integer how many matches the player won in the room so far
+function Game:addStackToReplay(playerNumber, levelData, level, winCount)
+  local player = self.players[playerNumber]
+
+  ---@type ReplayStack
+  local stack = {
+    inputMethod = player.inputMethod,
+    inputs = "",
+    levelData = levelData,
+    stackType = 1,
+    stackBehaviours = StackBehaviours.getDefault(),
+  }
+
+  self.replay.stacks[playerNumber] = stack
+  self.replayStacks[playerNumber] = stack
+
+  ---@type StackMetadata
+  local metadata = {
+    stackIndex = playerNumber,
+    characterId = player.character,
+    panelId = player.panels_dir,
+    name = player.name,
+    publicId = player.publicPlayerID,
+    wins = winCount,
+  }
+
+  if levelData.frameConstants.GARBAGE_HOVER then
+    metadata.level = level
+  else
+    -- TODO: https://github.com/panel-attack/panel-game/issues/602
+    metadata.difficulty = level
+  end
+
+  self.replay.metadata.stacks[playerNumber] = metadata
 end
 
 ---@param player ServerPlayer
@@ -279,14 +294,18 @@ function Game:getPlacement(player)
   end
 end
 
----@return integer
-function Game:getInputCountDifference()
-  if #self.inputs == 1 then
-    return 0
-  elseif #self.inputs == 2 then
-    return math.abs(#self.inputs[1] - #self.inputs[2])
-  else
-    return 0
+-- Returns the player whose inputs are more than MAX_LAG frames behind another's, nil if nobody is.
+-- Who reported the outcome has none left to send.
+---@return ServerPlayer?
+function Game:findPlayerTooFarBehind()
+  local newestFrame = 0
+  for _, inputs in ipairs(self.inputs) do
+    newestFrame = math.max(newestFrame, #inputs)
+  end
+  for i, inputs in ipairs(self.inputs) do
+    if not self.outcomeReports[i] and newestFrame - #inputs > consts.MAX_LAG then
+      return self.players[i]
+    end
   end
 end
 

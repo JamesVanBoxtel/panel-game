@@ -5,11 +5,59 @@
 local logger = require("common.lib.logger")
 local LevelData = require("common.data.LevelData")
 local GameModes = require("common.data.GameModes")
+local tableUtils = require("common.lib.tableUtils")
 
 local ClientMessages = {}
 
 -- the most characters of a client's release version the server keeps
 ClientMessages.RELEASE_VERSION_LENGTH_LIMIT = 100
+ClientMessages.CHECKSUM_LENGTH_LIMIT = 32
+
+---@param value any
+---@return boolean
+local function isNaturalNumber(value)
+  return type(value) == "number" and value >= 0 and value == math.floor(value)
+end
+
+---@param value any
+---@return boolean
+local function isListOfNaturalNumbers(value)
+  if type(value) ~= "table" then
+    return false
+  end
+  for i = 1, #value do
+    if not isNaturalNumber(value[i]) then
+      return false
+    end
+  end
+  return true
+end
+
+---@type table<InputMethod, boolean>
+local INPUT_METHODS = {controller = true, touch = true}
+
+---@type table<string, fun(content: table): table?>
+local FREE_FOR_ALL_SANITIZERS = {
+  matchLoaded = function(content)
+    if isNaturalNumber(content.matchNumber) then
+      return {loadedMatchNumber = content.matchNumber}
+    end
+  end,
+  matchChecksum = function(content)
+    if isNaturalNumber(content.matchNumber) and isNaturalNumber(content.frame)
+       and type(content.value) == "string" and #content.value <= ClientMessages.CHECKSUM_LENGTH_LIMIT then
+      return {checksum = {matchNumber = content.matchNumber, frame = content.frame, value = content.value}}
+    end
+  end,
+  matchResult = function(content)
+    if isNaturalNumber(content.matchNumber) and isNaturalNumber(content.gameOverClock)
+       and isListOfNaturalNumbers(content.places) then
+      return {
+        freeForAllResult = {matchNumber = content.matchNumber, places = content.places, gameOverClock = content.gameOverClock},
+      }
+    end
+  end,
+}
 
 -- central sanitization function that picks a sanitization function based on the presence of key fields
 function ClientMessages.sanitizeMessage(clientMessage)
@@ -37,6 +85,8 @@ function ClientMessages.sanitizeMessage(clientMessage)
     return ClientMessages.sanitizeMatchAbort(clientMessage)
   elseif clientMessage.type and clientMessage.type == "pauseToggle" then
     return ClientMessages.sanitizePauseToggle(clientMessage)
+  elseif clientMessage.type and FREE_FOR_ALL_SANITIZERS[clientMessage.type] then
+    return ClientMessages.sanitizeFreeForAllMessage(clientMessage)
   elseif clientMessage.error_report then
     return {error_report = clientMessage.error_report}
   elseif clientMessage.bug_report then
@@ -78,7 +128,10 @@ function ClientMessages.sanitizeMenuState(playerSettings)
   sanitized.character = playerSettings.character
   sanitized.character_is_random = playerSettings.character_is_random
   sanitized.cursor = playerSettings.cursor -- nil when from login
-  sanitized.inputMethod = (playerSettings.inputMethod or "controller")
+  sanitized.inputMethod = "controller"
+  if INPUT_METHODS[playerSettings.inputMethod] then
+    sanitized.inputMethod = playerSettings.inputMethod
+  end
   sanitized.level = playerSettings.level
   sanitized.panels_dir = playerSettings.panels_dir
   sanitized.ready = playerSettings.ready -- nil when from login
@@ -216,7 +269,6 @@ function ClientMessages.sanitizeMatchAbort(matchAbort)
   {
     roomNumber = matchAbort.recipientId,
     matchAbort = true,
-    reason = matchAbort.reason == "latency" and "latency" or nil,
   }
 
   return sanitized
@@ -230,6 +282,18 @@ function ClientMessages.sanitizePauseToggle(pauseToggle)
     type = "pauseToggle",
   }
 
+  return sanitized
+end
+
+function ClientMessages.sanitizeFreeForAllMessage(message)
+  local sanitized
+  if type(message.content) == "table" then
+    sanitized = FREE_FOR_ALL_SANITIZERS[message.type](message.content)
+  end
+  if not sanitized then
+    logger.error("Received an invalid " .. message.type .. " message")
+    return {unknown = true}
+  end
   return sanitized
 end
 

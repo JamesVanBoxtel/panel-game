@@ -177,14 +177,12 @@ function ClientProtocol.sendRoomRequest(gameMode)
   }
 end
 
----@param reason ("latency")? why the client aborted, nil when the player chose to leave the match
-function ClientProtocol.sendMatchAbort(roomNumber, reason)
+function ClientProtocol.sendMatchAbort(roomNumber)
   local matchAbortMessage = {
     recipient = "room",
     recipientId = roomNumber,
     type = "matchAbort",
     content = true,
-    reason = reason,
   }
   return {
     messageType = msgTypes.jsonMessage,
@@ -204,6 +202,47 @@ function ClientProtocol.sendPauseToggle(roomNumber, pause)
   return {
     messageType = msgTypes.jsonMessage,
     messageText = pauseToggleMessage
+  }
+end
+
+---@param roomNumber integer
+---@param matchNumber integer the match the client has loaded
+function ClientProtocol.sendMatchLoaded(roomNumber, matchNumber)
+  return {
+    messageType = msgTypes.jsonMessage,
+    messageText = {recipient = "room", recipientId = roomNumber, type = "matchLoaded", content = {matchNumber = matchNumber}},
+  }
+end
+
+---@param roomNumber integer
+---@param matchNumber integer
+---@param frame integer
+---@param value string the checksum of the match on that frame
+function ClientProtocol.sendMatchChecksum(roomNumber, matchNumber, frame, value)
+  return {
+    messageType = msgTypes.jsonMessage,
+    messageText = {
+      recipient = "room",
+      recipientId = roomNumber,
+      type = "matchChecksum",
+      content = {matchNumber = matchNumber, frame = frame, value = value},
+    },
+  }
+end
+
+---@param roomNumber integer
+---@param matchNumber integer
+---@param places integer[] by player number
+---@param gameOverClock integer the frame the match was decided on
+function ClientProtocol.sendMatchResult(roomNumber, matchNumber, places, gameOverClock)
+  return {
+    messageType = msgTypes.jsonMessage,
+    messageText = {
+      recipient = "room",
+      recipientId = roomNumber,
+      type = "matchResult",
+      content = {matchNumber = matchNumber, places = places, gameOverClock = gameOverClock},
+    },
   }
 end
 

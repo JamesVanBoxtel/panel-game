@@ -31,6 +31,8 @@ local logger = require("common.lib.logger")
 ---@field colors integer How many colors are used for panel generation
 ---@field adjacentDenialFrequency number How frequently horizontally adjacent panels of the same color are rerolled during panel generation
 ---@field maxHealth integer Unconditional invincibility frames that run out while topped out with no other type of invincibility frames available
+---@field healthLastsWholeMatch true? Lost health never comes back
+---@field garbageTakesHealth true? Every garbage block sent to the stack takes 1 health whatever its size, and the stack is out as soon as it has none left, even during shake time. An idea of Blinzer's
 ---@field stop StopData Dictionary of number values used to award stop time
 ---@field frameConstants FrameData Dictionary of number values used to determine panel physics 
 
@@ -120,6 +122,8 @@ function LevelData.__eq(a, b)
   return a.colors == b.colors and
          a.adjacentDenialFrequency == b.adjacentDenialFrequency and
          a.maxHealth == b.maxHealth and
+         a.healthLastsWholeMatch == b.healthLastsWholeMatch and
+         a.garbageTakesHealth == b.garbageTakesHealth and
          a.startingSpeed == b.startingSpeed and
          a.speedIncreaseMode == b.speedIncreaseMode and
          a.shockFrequency == b.shockFrequency and
@@ -197,6 +201,18 @@ function LevelData:setMaxHealth(maxHealth)
   else
     self.maxHealth = maxHealth
   end
+  return self
+end
+
+---@param healthLastsWholeMatch true? nil is the usual health that comes back
+function LevelData:setHealthLastsWholeMatch(healthLastsWholeMatch)
+  self.healthLastsWholeMatch = healthLastsWholeMatch
+  return self
+end
+
+---@param garbageTakesHealth true? nil is the usual garbage that takes no health
+function LevelData:setGarbageTakesHealth(garbageTakesHealth)
+  self.garbageTakesHealth = garbageTakesHealth
   return self
 end
 
@@ -282,6 +298,10 @@ function LevelData.validate(data)
   elseif not data.maxHealth or type(data.maxHealth) ~= "number" then
     return false
   elseif data.maxHealth < 1 then
+    return false
+  elseif data.healthLastsWholeMatch ~= nil and data.healthLastsWholeMatch ~= true then
+    return false
+  elseif data.garbageTakesHealth ~= nil and data.garbageTakesHealth ~= true then
     return false
   elseif not data.stop or type(data.stop) ~= "table" then
     return false

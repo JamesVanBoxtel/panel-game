@@ -30,13 +30,16 @@ consts.ENGINE_VERSIONS.TELEGRAPH_COMPATIBLE = "046"
 consts.ENGINE_VERSIONS.TOUCH_COMPATIBLE = "047"
 consts.ENGINE_VERSIONS.LEVELDATA = "048"
 consts.ENGINE_VERSIONS.WIGGLE_PUNISH = "049"
+consts.ENGINE_VERSIONS.TEAMS = "050"
 
-consts.ENGINE_VERSION = consts.ENGINE_VERSIONS.WIGGLE_PUNISH -- The current engine version
+consts.ENGINE_VERSION = consts.ENGINE_VERSIONS.TEAMS
 consts.VERSION_MIN_VIEW = consts.ENGINE_VERSIONS.LEVELDATA -- The lowest version number that can be watched
 
 consts.COUNTDOWN_CURSOR_SPEED = 4 --one move every this many frames
 consts.COUNTDOWN_START = 8
 consts.COUNTDOWN_LENGTH = 180 --3 seconds at 60 fps
+
+consts.MAX_LAG = 245
 
 consts.PUZZLES_SAVE_DIRECTORY = "puzzles"
 consts.PUZZLES_LOAD_DIRECTORY = "client/assets/default_data/puzzles"

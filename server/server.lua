@@ -17,6 +17,7 @@ local Connection = require("server.Connection")
 local Leaderboard = require("server.Leaderboard")
 local Playerbase = require("server.PlayerBase")
 local Room = require("server.Room")
+local FreeForAllRoom = require("server.FreeForAllRoom")
 local ClientMessages = require("server.ClientMessages")
 local utf8 = require("common.lib.utf8Additions")
 local tableUtils = require("common.lib.tableUtils")
@@ -40,13 +41,15 @@ local time = os.time
 ---@field database ServerDB the database object
 ---@field connectionNumberIndex integer GLOBAL counter of the next available connection index
 ---@field roomNumberIndex integer the next available room number
----@field rooms Room[] mapping of room number to room
+---@field rooms table<roomNumber, Room> the rooms of a mode players asked for, without the free for all room
+---@field freeForAllRoom FreeForAllRoom? nil on a server that didn't open it
+---@field clock fun(): number the current time in seconds, more precise than time()
 ---@field proposals table<PublicPlayerID, table<PublicPlayerID, table<GameModeID, boolean>>> mapping of player name to a mapping of the players they have challenged for each game mode
 ---@field connections Connection[] mapping of connection number to connection
 ---@field socketToConnectionIndex table<TcpSocket, integer> mapping of sockets to their unique connectionNumberIndex
 ---@field connectionToPlayer table<Connection, ServerPlayer> Mapping of connections to the player they send for
 ---@field publicIdToPlayer table<PublicPlayerID, ServerPlayer> Mapping of publicId to the logged in ServerPlayer
----@field playerToRoom table<ServerPlayer, Room>
+---@field playerToRoom table<ServerPlayer, Room> without the players in the free for all room
 ---@field spectatorToRoom table<ServerPlayer, Room>
 ---@field nameToPlayer table<string, ServerPlayer>
 ---@field lastProcessTime integer
@@ -82,6 +85,7 @@ local Server = class(
     self.lastFlushTime = self.lastProcessTime
     self.lastPingBroadcastTime = self.lastProcessTime
     self.lobbyChanged = false
+    self.clock = socket.gettime
     self._shuttingDown = false
     self.errorReportDirectory = "reports"
     self.errorReportWindowsByAddress = {}
@@ -250,10 +254,10 @@ function Server:lobbyStateV2()
     }
   end
 
-  for _, room in pairs(self.rooms) do
+  for _, room in ipairs(self:getOpenRooms()) do
     local lobbyRoom = {
       roomNumber = room.roomNumber,
-      state = room:state(),
+      state = room:getState(),
       gameModeId = GameModes.nameToGameModeId[room.gameMode.name],
       players = {},
       spectators = {},
@@ -280,6 +284,18 @@ function Server:lobbyStateV2()
   end
 
   return { players = players, rooms = rooms }
+end
+
+-- Returns every room the lobby shows
+---@return (Room | FreeForAllRoom)[]
+function Server:getOpenRooms()
+  ---@type (Room | FreeForAllRoom)[]
+  local rooms = {}
+  rooms[1] = self.freeForAllRoom
+  for _, room in pairs(self.rooms) do
+    rooms[#rooms + 1] = room
+  end
+  return rooms
 end
 
 ---@param sender ServerPlayer
@@ -354,6 +370,47 @@ function Server:create_room(gameMode, ...)
   end
 end
 
+-- Opens the free for all room, which stays open as long as the server runs
+---@param playersPerMatch integer? how many play at once at most
+function Server:openFreeForAllRoom(playersPerMatch)
+  local room = FreeForAllRoom(self.roomNumberIndex, self.leaderboard, self.clock, playersPerMatch)
+  room:connectSignal("matchStart", self, self.setLobbyChanged)
+  room:connectSignal("matchEnd", self, self.processGameEnd)
+  self.roomNumberIndex = self.roomNumberIndex + 1
+  self.freeForAllRoom = room
+  self:setLobbyChanged()
+end
+
+-- Returns the free for all room if the player is in it
+---@param player ServerPlayer
+---@return FreeForAllRoom?
+function Server:getFreeForAllRoomOf(player)
+  local room = self.freeForAllRoom
+  if room and player.room == room then
+    return room
+  end
+end
+
+---@param player ServerPlayer
+---@param room FreeForAllRoom
+function Server:joinFreeForAllRoom(player, room)
+  self:clearProposals(player)
+  ---@diagnostic disable-next-line: invisible
+  player.connection:enableNoDelay(true)
+  room:addPlayer(player)
+  self:setLobbyChanged()
+end
+
+---@param player ServerPlayer
+---@param room FreeForAllRoom
+---@param reason string?
+function Server:leaveFreeForAllRoom(player, room, reason)
+  ---@diagnostic disable-next-line: invisible
+  player.connection:enableNoDelay(false)
+  room:removePlayer(player, reason)
+  self:setLobbyChanged()
+end
+
 ---@param room Room
 function Server:closeRoom(room, reason)
   for _, player in ipairs(room.players) do
@@ -424,6 +481,7 @@ function Server:update()
 
   self:updateConnections()
   self:processMessages()
+  self:updateRooms()
 
   -- Only check once a second to avoid over checking
   -- (we are relying on time() returning a number rounded to the second)
@@ -457,6 +515,15 @@ function Server:addConnection(connection)
   self.connectionNumberIndex = self.connectionNumberIndex + 1
 end
 
+---@return number seconds the longest the server may wait for messages
+function Server:getSelectTimeout()
+  local room = self.freeForAllRoom
+  if room and room.game then
+    return room.SECONDS_BETWEEN_UPDATES
+  end
+  return 1
+end
+
 -- Process any data on all active connections
 function Server:updateConnections()
   local socketsToRead = {self.socket}
@@ -475,9 +542,9 @@ function Server:updateConnections()
     socketsToRead[#socketsToRead + 1] = v.socket
   end
 
-  -- Wait for up to 1 second to see if there is any socket to read / write on
+  -- Wait to see if there is any socket to read / write on
   -- the waiting time is only until at least one socket has data to read or a socket we want to send data on is ready so it's not actually stalling unless there is no data anyway
-  socketsToRead, socketsToSend = socket.select(socketsToRead, socketsToSend, 1)
+  socketsToRead, socketsToSend = socket.select(socketsToRead, socketsToSend, self:getSelectTimeout())
 
   for _, connection in pairs(self.connections) do
     local canRead = not not socketsToRead[connection.socket]
@@ -537,18 +604,39 @@ local function handleError(msg)
   logger.error(p)
 end
 
+-- Updates every room. An error in the match of the room that is always open ends that match instead of the server.
+function Server:updateRooms()
+  for _, room in pairs(self.rooms) do
+    room:update()
+  end
+  local freeForAllRoom = self.freeForAllRoom
+  if freeForAllRoom and not xpcall(function() freeForAllRoom:update() end, handleError) then
+    freeForAllRoom:dropMatch()
+  end
+end
+
+-- Hands a player's inputs to their room. An error there costs those inputs instead of the server with all other rooms.
+---@param inputQueue Queue
+---@param player ServerPlayer
+function Server:processInputs(inputQueue, player)
+  local room = self:getFreeForAllRoomOf(player) or self.playerToRoom[player]
+  if not room then
+    return
+  end
+  xpcall(function()
+    for i = inputQueue.first, inputQueue.last do
+      room:broadcastInput(inputQueue[i], player)
+    end
+  end, handleError)
+end
+
 function Server:processMessages()
   for index, connection in pairs(self.connections) do
     if connection.incomingInputQueue.last ~= -1 then
       local q = connection.incomingInputQueue
       local player = self.connectionToPlayer[connection]
       if player then
-        local room = self.playerToRoom[player]
-        if room then
-          for i = q.first, q.last do
-            self.playerToRoom[player]:broadcastInput(q[i], player)
-          end
-        end
+        self:processInputs(q, player)
       end
       q:shallowClear()
     end
@@ -565,8 +653,9 @@ function Server:processMessages()
         else
           if player then
             logger.error("Incoming message from " .. (player.name or connection.index) .. " in state " .. (player.state or "unknown") .. " caused an error." .. "\nJ-Message:\n" .. q[i]:sub(1, self.LOGGED_MESSAGE_MAXIMUM_BYTES))
-            if self.playerToRoom[player] then
-              logger.error("Room state during error:\n" .. self.playerToRoom[player]:toString())
+            local room = self:getFreeForAllRoomOf(player) or self.playerToRoom[player]
+            if room then
+              logger.error("Room state during error:\n" .. room:toString())
             end
           else
             logger.error("Incoming message from " .. connection.index .. " caused an error." .. "\nJ-Message:\n" .. q[i]:sub(1, self.LOGGED_MESSAGE_MAXIMUM_BYTES))
@@ -619,6 +708,7 @@ function Server:processMessage(message, connection)
     end
   else
     local player = self.connectionToPlayer[connection]
+    local freeForAllRoom = self:getFreeForAllRoomOf(player)
     if message.logout then
       self:closeConnection(connection, player.name .. " logged out")
       return false
@@ -642,6 +732,11 @@ function Server:processMessage(message, connection)
       -- Note this also starts the game if everything is ready from both players character select settings
       player:updateSettings(message.playerSettings)
       return true
+    elseif freeForAllRoom and message.leave_room then
+      self:leaveFreeForAllRoom(player, freeForAllRoom, player.name .. " left")
+      return true
+    elseif freeForAllRoom and freeForAllRoom:processMessage(message, player) then
+      return true
     elseif player.state == "playing" and message.taunt then
       self.playerToRoom[player]:handleTaunt(message, player)
       return true
@@ -650,7 +745,7 @@ function Server:processMessage(message, connection)
       self.playerToRoom[player]:handleGameOverOutcome(message, player)
       return true
     elseif (player.state == "playing" or player.state == "paused") and message.matchAbort then
-      self.playerToRoom[player]:handleGameAbort(player, message.reason)
+      self.playerToRoom[player]:handleGameAbort(player)
     elseif (player.state == "playing" or player.state == "character select" or player.state == "paused") and message.leave_room then
       self:handleLeaveRoom(player, player.name .. " left")
       return true
@@ -780,7 +875,7 @@ function Server:broadcastPings()
   local encoded = NetworkProtocol.markedMessageForTypeAndBody(update.messageType.prefix, json.encode(update.messageText))
 
   for _, player in ipairs(players) do
-    if player.understandsPingUpdates and player.state ~= "playing" then
+    if player.understandsPingUpdates and player.state ~= "playing" and player.state ~= "free for all" then
       player:send(encoded)
     end
   end
@@ -949,20 +1044,21 @@ end
 ---@param player ServerPlayer
 function Server:handleSpectateRequest(message, player)
   local requestedRoom = self.rooms[message.spectate_request.roomNumber]
+  local freeForAllRoom = self.freeForAllRoom
 
-  if requestedRoom then
-    if player.room and player.room == requestedRoom then
-      logger.debug("player " .. player.name .. " tried to join room " .. requestedRoom.roomNumber .. " as a spectator but they're already inside")
+  if player.state ~= "lobby" then
+    logger.debug("player " .. player.name .. " tried to join room " .. message.spectate_request.roomNumber .. " while " .. player.state)
+  elseif freeForAllRoom and freeForAllRoom.roomNumber == message.spectate_request.roomNumber then
+    self:joinFreeForAllRoom(player, freeForAllRoom)
+  elseif requestedRoom then
+    local roomState = requestedRoom:getState()
+    if (roomState == "character select" or roomState == "playing" or roomState == "paused") then
+      logger.debug("adding " .. player.name .. " to room nr " .. message.spectate_request.roomNumber)
+      self.spectatorToRoom[player] = requestedRoom
+      requestedRoom:add_spectator(player)
+      self:setLobbyChanged()
     else
-      local roomState = requestedRoom:state()
-      if (roomState == "character select" or roomState == "playing" or roomState == "paused") then
-        logger.debug("adding " .. player.name .. " to room nr " .. message.spectate_request.roomNumber)
-        self.spectatorToRoom[player] = requestedRoom
-        requestedRoom:add_spectator(player)
-        self:setLobbyChanged()
-      else
-        logger.warn("tried to join room in invalid state " .. roomState)
-      end
+      logger.warn("tried to join room in invalid state " .. roomState)
     end
   else
     -- TODO: tell the client the join request failed, couldn't find the room.
@@ -971,8 +1067,11 @@ function Server:handleSpectateRequest(message, player)
 end
 
 function Server:handleLeaveRoom(player, reason)
+  local freeForAllRoom = self:getFreeForAllRoomOf(player)
   local room = self.playerToRoom[player]
-  if room then
+  if freeForAllRoom then
+    self:leaveFreeForAllRoom(player, freeForAllRoom, reason)
+  elseif room then
     self:closeRoom(room, reason)
   else
     room = self.spectatorToRoom[player]
@@ -1015,6 +1114,8 @@ function Server:processGameEnd(game)
   -- as the current persistGame somewhat assumes both (explicit player number and that the game was played to determine a winner/placement)
   if game and game.complete and game.replay.metadata.gameModeName == "VS" then
     self.persistence.persistGame(game)
+  elseif game and game.complete and game.replay.metadata.gameModeName == GameModes.gameModeIdToName[GameModes.IDs.FREE_FOR_ALL] then
+    self.persistence.persistReplay(game)
   end
 end
 

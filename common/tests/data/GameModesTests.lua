@@ -1,4 +1,7 @@
 local GameModes = require("common.data.GameModes")
+local MatchRules = require("common.data.MatchRules")
+local ReplayV3 = require("common.data.ReplayV3")
+local json = require("common.lib.dkjson")
 local logger = require("common.lib.logger")
 
 -- A server running another version names the game scene as its own code calls it, so the client plays a server's room
@@ -32,5 +35,33 @@ local function testTheNetworkDataLeavesOutTheGameScene()
   logger.trace("passed test testTheNetworkDataLeavesOutTheGameScene")
 end
 
+-- Sent as json like a room's mode, it still puts every player on a team of their own
+local function testAFreeForAllGivesEveryPlayerTheirOwnTeam()
+  local sent = json.decode(json.encode(GameModes.getJSONData(GameModes.createFreeForAll(20))))
+  local gameMode = GameModes.createFromServerData(sent)
+  assert(gameMode.playerCount == 20 and #gameMode.matchRules.teams == 20)
+  for i, team in ipairs(gameMode.matchRules.teams) do
+    assert(#team == 1 and team[1] == i)
+  end
+  assert(gameMode.matchRules.matchEndConditions[MatchRules.MatchEndConditions.TEAMS_ACTIVE] == 1)
+  logger.trace("passed test testAFreeForAllGivesEveryPlayerTheirOwnTeam")
+end
+
+-- A name for each of up to 99 players would make a path no system accepts
+local function testTheReplayOfAFreeForAllIsNamedByItsPlayerCount()
+  local replay = ReplayV3("050", GameModes.createFreeForAll(99).matchRules, {sourceType = ReplayV3.panelSourceTypes.seedV2})
+  replay.metadata.gameModeName = "freeForAll"
+  local replayStack = {stackType = ReplayV3.stackTypes.Stack}
+  for i = 1, 99 do
+    replay.stacks[i] = replayStack
+    replay.metadata.stacks[i] = {stackIndex = i, name = "player with a long name " .. i, level = 10}
+  end
+  assert(replay:generateFileName():match("%-99%-players%-freeForAll$"), replay:generateFileName())
+  assert(replay:generatePath("/"):match("/Free For All$"), replay:generatePath("/"))
+  logger.trace("passed test testTheReplayOfAFreeForAllIsNamedByItsPlayerCount")
+end
+
+testAFreeForAllGivesEveryPlayerTheirOwnTeam()
+testTheReplayOfAFreeForAllIsNamedByItsPlayerCount()
 testAServerRoomPlaysInTheClientsOwnScene()
 testTheNetworkDataLeavesOutTheGameScene()

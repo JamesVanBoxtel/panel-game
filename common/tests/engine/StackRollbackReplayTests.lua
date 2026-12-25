@@ -1,3 +1,4 @@
+local KeyDataEncoding = require("common.data.KeyDataEncoding")
 local tableUtils = require("common.lib.tableUtils")
 local StackReplayTestingUtils = require("common.tests.engine.StackReplayTestingUtils")
 local logger = require("common.lib.logger")
@@ -196,9 +197,49 @@ local function liveDesync()
   StackReplayTestingUtils:fullySimulateMatch(match)
 
   assert(match.ended and not match.aborted)
-  assert(not match:isAStackTooFarBehind())
   assert(match.stacks[1].rollbackCount == 5)
   assert(match.gameOverClock == 2039)
+end
+
+-- However late the opponent's inputs are, the match ends as if they had been in time
+local function testAnOpponentFarBehindEndsInTheSameMatch()
+  local match = StackReplayTestingUtils:setupReplayWithPath(testReplayFolder .. "v046-2023-01-28-02-39-32-JamBox-L10-vs-Galadic97-L10-Casual-P1wins.txt")
+  match.debug.vsFramesBehind = 700
+  StackReplayTestingUtils:simulateMatchUntil(match, 2000)
+  assert(match.stacks[2].clock == 1300, "the opponent is on frame " .. match.stacks[2].clock)
+
+  match.debug.vsFramesBehind = 0
+  for _ = 1, 2000 do
+    match:run()
+  end
+
+  assert(match:hasEnded(), "the match goes on although every input was run")
+
+  assert(match.ended and not match.aborted)
+  assert(match.stacks[1].rollbackCount > 0)
+  assert(match.gameOverClock == 2039, "the match ended on frame " .. tostring(match.gameOverClock))
+end
+
+-- Player 1 gives up on frame 1100, before the opponent's attacks from earlier frames are there if the opponent is far behind
+---@param vsFramesBehind integer
+---@return Stack | SimulatedStack
+local function playUntilPlayerOneGivesUp(vsFramesBehind)
+  local match = StackReplayTestingUtils:setupReplayWithPath(testReplayFolder .. "v046-2023-01-28-02-39-32-JamBox-L10-vs-Galadic97-L10-Casual-P1wins.txt")
+  match.debug.vsFramesBehind = vsFramesBehind
+  match.stacks[1].confirmedInput[1101] = KeyDataEncoding.giveUp
+  for _ = 1, 3000 do
+    match:run()
+  end
+  assert(match:hasEnded() and match.gameOverClock == 1100, "the match ended on frame " .. tostring(match.gameOverClock))
+  return match.stacks[1]
+end
+
+local function testLateGarbageReachesAStackThatIsOut()
+  local expected = playUntilPlayerOneGivesUp(0)
+  local stack = playUntilPlayerOneGivesUp(1050)
+  assert(expected.rollbackCount == 0 and stack.rollbackCount > 0)
+  assert(#expected.incomingGarbage.history > 0, "no garbage reached the stack, so this doesn't test anything")
+  assert(#stack.incomingGarbage.history == #expected.incomingGarbage.history)
 end
 
 -- rolling back to the same frame twice has to restore identical stack and garbage queue state
@@ -342,6 +383,8 @@ rollbackFullyPastAttack()
 
 logger.info("running liveDesync1")
 liveDesync()
+testAnOpponentFarBehindEndsInTheSameMatch()
+testLateGarbageReachesAStackThatIsOut()
 
 testRollbackDeterminism()
 
@@ -518,10 +561,26 @@ local function testDebugCaptureSkipsAStackThatDoesNotRollBack()
   assert(stack2:rollbackRewindToFrame(clockGoal, false), "could not put P2 on the rollback target")
   match:debugRollbackAndCaptureState(clockGoal)
 
-  assert(match.savedStackP1, "P1 rolled back so its state has to be checked")
-  assert(match.savedStackP2 == nil, "P2 did not roll back so its state must not be captured")
+  assert(match.savedStackCopies[1], "P1 rolled back so its state has to be checked")
+  assert(match.savedStackCopies[2] == nil, "P2 did not roll back so its state must not be captured")
 
   StackReplayTestingUtils:cleanup(match)
 end
 
 testDebugCaptureSkipsAStackThatDoesNotRollBack()
+
+-- The record of swaps that stalled health loss goes back too, so swaps run again after late garbage cost the same health.
+local function testRollbackTakesBackStallingSwaps()
+  local match, stack = StackReplayTestingUtils.createEndlessMatch(nil, nil, 10)
+  stack:receiveConfirmedInput(string.rep("A", 300))
+  StackReplayTestingUtils:simulateMatchUntil(match, 300)
+  stack:saveForRollback()
+  stack.swapStallingBackLog[1] = {leftId = 1, rightId = 2, row = 1, col = 1, clock = 300}
+
+  assert(stack:rollbackRewindToFrame(300, false))
+  assertEqual(#stack.swapStallingBackLog, 0)
+
+  StackReplayTestingUtils:cleanup(match)
+end
+
+testRollbackTakesBackStallingSwaps()

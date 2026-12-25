@@ -288,6 +288,7 @@ local Stack = class(
     s:createSignal("swapDenied")
     s:createSignal("swapAccepted")
     s:createSignal("garbageMatched")
+    s:createSignal("garbageDropped")
     s:createSignal("newRow")
   end,
   BaseStack
@@ -378,6 +379,7 @@ local function saveStackData(stack, copy)
 
   Stack.transferStateVariables(copy, stack)
   stack.tally:copyTo(copy.tally)
+  tableUtils.replaceContents(copy.swapStallingBackLog, stack.swapStallingBackLog)
 
   for garbageWidth = 1, #stack.currentGarbageDropColumnIndexes do
     copy.currentGarbageDropColumnIndexes[garbageWidth] = stack.currentGarbageDropColumnIndexes[garbageWidth]
@@ -397,6 +399,7 @@ local function restoreStackData(stack, copy, frame)
   Stack.transferStateVariables(stack, copy)
   -- the display reads the stack's own tally tables, so they are refilled rather than replaced
   copy.tally:copyTo(stack.tally)
+  tableUtils.replaceContents(stack.swapStallingBackLog, copy.swapStallingBackLog)
 
   for garbageWidth = 1, #copy.currentGarbageDropColumnIndexes do
     stack.currentGarbageDropColumnIndexes[garbageWidth] = copy.currentGarbageDropColumnIndexes[garbageWidth]
@@ -446,7 +449,7 @@ function Stack:saveIntoRollbackCopy(copy)
   assert(copy)
 
   if copy.stackData == nil then
-    copy.stackData = {panels = {}, currentGarbageDropColumnIndexes = {}, tally = ChainComboTally()}
+    copy.stackData = {panels = {}, currentGarbageDropColumnIndexes = {}, swapStallingBackLog = {}, tally = ChainComboTally()}
     copy.incomingGarbageData = {}
     copy.outgoingGarbageData = {}
     copy.panelSourceData = {}
@@ -553,6 +556,14 @@ function Stack:toPuzzleInfo()
   puzzleInfo["Stack"] = Puzzle.toPuzzleString(self.panels)
 
   return puzzleInfo
+end
+
+---@param garbageDelivery Garbage[]
+function Stack:receiveGarbage(garbageDelivery)
+  BaseStack.receiveGarbage(self, garbageDelivery)
+  if self.levelData.garbageTakesHealth then
+    self.health = max(0, self.health - #garbageDelivery)
+  end
 end
 
 function Stack:hasMatchableGarbage()
@@ -769,6 +780,10 @@ function Stack:run()
     self.stopWatch = self.stopWatch + 1
   end
 
+  if self:isGivingUp() then
+    self:setGameOver()
+  end
+
   self.clock = self.clock + 1
   prof.pop("Stack:run")
   self:emitSignal("finishedRun")
@@ -785,6 +800,9 @@ function Stack:setupInput()
 
   if self:game_ended() == false then
     self.input_state = self.confirmedInput[self.clock + 1]
+    if self.input_state == KeyDataEncoding.giveUp then
+      self.input_state = self:idleInput()
+    end
   else
     self.input_state = self:idleInput()
   end
@@ -792,6 +810,7 @@ function Stack:setupInput()
   self:controls()
 end
 
+---@param input string one or more inputs
 function Stack:receiveConfirmedInput(input)
   if utf8.len(input) == 1 then
     self.confirmedInput[#self.confirmedInput+1] = input
@@ -868,6 +887,16 @@ function Stack:shouldDropGarbage()
   end
 end
 
+---@return boolean
+function Stack:canRegainHealth()
+  if self.levelData.healthLastsWholeMatch then
+    return false
+  elseif self.levelData.garbageTakesHealth and self.health <= 0 then
+    return false
+  end
+  return not self.wasToppedOut and not self:hasFallingGarbage()
+end
+
 -- One run of the engine routine.
 function Stack:runPhysics()
   table.clear(self.garbageLandedThisFrame)
@@ -886,7 +915,7 @@ function Stack:runPhysics()
     end
   end
 
-  if not self.wasToppedOut and not self:hasFallingGarbage() then
+  if self:canRegainHealth() then
     self.health = self.levelData.maxHealth
   end
 
@@ -1113,19 +1142,25 @@ function Stack:game_ended()
   end
 end
 
+---@return boolean # if the player gives up on the frame that is running
+function Stack:isGivingUp()
+  return self.game_over_clock <= 0 and self.confirmedInput[self.clock + 1] == KeyDataEncoding.giveUp
+end
+
 -- Sets the current stack as "lost"
 -- Also begins drawing game over effects
 function Stack:setGameOver()
 
+  local gameOverClock = max(self.clock, 1)
   if self.game_over_clock > 0 then
     -- it is possible that game over is set twice on the same frame
     -- this happens if someone died to passive raise while holding manual raise
     -- we shouldn't try to set game over again under any other circumstances however
-    assert(self.clock == self.game_over_clock, "game over was already set to a different clock time")
+    assert(gameOverClock == self.game_over_clock, "game over was already set to a different clock time")
     return
   end
 
-  self.game_over_clock = self.clock
+  self.game_over_clock = gameOverClock
 
   self:emitSignal("gameOver", self)
 end
@@ -1268,6 +1303,7 @@ function Stack:tryDropGarbage()
   logger.debug(string.format("%d Dropping garbage on stack %d - height %d  width %d  %s", self.stopWatch, self.which, garbage.height, garbage.width, garbage.isMetal and "Metal" or ""))
 
   self:dropGarbage(garbage.width, garbage.height, garbage.isMetal)
+  self:emitSignal("garbageDropped", garbage, self.garbageCreatedCount)
 
   return true
 end
@@ -1540,7 +1576,8 @@ function Stack:checkGameOver()
   if self.game_over_clock <= 0 then
     for stackOverCondition, value in pairs(self.stackOverConditions) do
       if stackOverCondition == MatchRules.StackOverConditions.HEALTH then
-        if self.health <= value and self.shake_time <= 0 then
+        local isShakeTimeProtecting = self.shake_time > 0 and not self.levelData.garbageTakesHealth
+        if self.health <= value and not isShakeTimeProtecting then
           return true
         elseif not self.rise_lock and self.behaviours.allowManualRaise and self.wasToppedOut and self.manual_raise then
           -- disputed in https://github.com/panel-attack/panel-game/issues/437: on low levels it makes a raise into a game over easy

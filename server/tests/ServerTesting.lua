@@ -62,10 +62,21 @@ function ServerTesting.addToLeaderboard(lb, player)
   lb:importData({rowHeader, dataRow})
 end
 
+-- Makes the connections of the players stand in for new ones nobody has logged in on
+function ServerTesting.resetConnections()
+  ServerTesting.clearOutgoingMessages(ServerTesting.players)
+  for _, player in ipairs(ServerTesting.players) do
+    player.connection.loggedIn = false
+    player.connection.incomingMessageQueue:clear()
+    player.connection.incomingInputQueue:clear()
+  end
+end
+
 -- Returns a server with the test players and no real sockets or database, and the list its logins are recorded in
 ---@return Server server
 ---@return {publicPlayerID: integer, releaseVersion: string?}[] logins
 function ServerTesting.getTestServer()
+  ServerTesting.resetConnections()
   MockPersistence.setTestData(ServerTesting.players)
   local testServer = Server(false, MockPersistence)
   testServer:initializePlayerData("", playerData)
@@ -92,6 +103,7 @@ function ServerTesting.getTestServer()
   -- messages just get injected into the MockConnection queues
   testServer.update = function(self)
     self:processMessages()
+    self:updateRooms()
     self:broadCastLobbyIfChanged()
     self.lastProcessTime = os.time()
   end
@@ -131,7 +143,14 @@ end
 ---@param player ServerPlayer
 ---@param messageText table
 function ServerTesting.receiveMessage(player, messageText)
-  player.connection:receiveMessage(json.encode(messageText))
+  ServerTesting.receiveEncodedMessage(player, json.encode(messageText))
+end
+
+-- Hands the server json exactly as written, for messages the game's own encoder would not write
+---@param player ServerPlayer
+---@param encodedMessage string
+function ServerTesting.receiveEncodedMessage(player, encodedMessage)
+  player.connection:receiveMessage(encodedMessage)
 end
 
 -- Hands the server an input as if player's client had sent it, for the next server update
