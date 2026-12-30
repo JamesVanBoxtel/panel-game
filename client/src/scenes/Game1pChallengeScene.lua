@@ -42,7 +42,8 @@ function Game1pChallengeScene:pauseChanged(match)
 end
 
 function Game1pChallengeScene:drawHUD()
-  if not self.match.isPaused then
+  local matchHUD = self.matchHUD
+  if matchHUD and not self.match.isPaused then
     for i, stack in ipairs(self.match.stacks) do
       if stack.player and stack.player.human then
         if config.show_ingame_infos then
@@ -53,6 +54,7 @@ function Game1pChallengeScene:drawHUD()
         stack:drawMultibar()
       end
     end
+    matchHUD:draw()
   end
 end
 

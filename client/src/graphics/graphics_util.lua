@@ -536,6 +536,32 @@ function GraphicsUtil.printf(str, x, y, limit, halign, color, scale, font_delta_
   GraphicsUtil.setColor(1,1,1,1)
 end
 
+-- Draws a line of text with a shadow, the middle of its digits at the height of y, smaller if it would be wider than maxWidth
+---@param text string
+---@param font love.Font made by getFontWithFallbacks
+---@param x number of the point of the text that alignment names
+---@param y number
+---@param maxWidth number
+---@param alignment number 0 for the text's left end, 0.5 for its middle, 1 for its right end
+---@param color number[]? white by default
+function GraphicsUtil.printWithinWidth(text, font, x, y, maxWidth, alignment, color)
+  local width = font:getWidth(text)
+  local scale = math.min(1, maxWidth / math.max(1, width))
+  local left = math.floor(x - width * scale * alignment + 0.5)
+  local _, digitCenterY = GraphicsUtil.getTextInkCenter(font, "0")
+  local top = math.floor(y - digitCenterY * scale + 0.5)
+  local shadowOffset = math.max(1, font:getHeight() * scale / 30)
+  GraphicsUtil.setColor(0, 0, 0, 1)
+  love.graphics.print(text, font, left + shadowOffset, top + shadowOffset, 0, scale)
+  local r, g, b = 1, 1, 1
+  if color then
+    r, g, b = unpack(color)
+  end
+  GraphicsUtil.setColor(r, g, b, 1)
+  love.graphics.print(text, font, left, top, 0, scale)
+  GraphicsUtil.setColor(1, 1, 1, 1)
+end
+
 local _r, _g, _b, _a
 function GraphicsUtil.setColor(r, g, b, a)
   a = a or 1

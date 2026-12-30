@@ -1036,8 +1036,14 @@ function PlayerStack:drawSwapHint(shake)
   end
 end
 
+-- Returns how much health the stack starts with, as its level sets it
+---@return integer
+function PlayerStack:getMaxHealth()
+  return self.engine.levelData.maxHealth
+end
+
 -- Draw the stop time and healthbars
-function PlayerStack:drawMultibar()
+function PlayerStack:drawMultibarFromLabelOrigin()
   local engine = self.engine
   local stop_time = engine.stop_time
   local shake_time = engine.shake_time

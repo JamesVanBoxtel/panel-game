@@ -99,3 +99,19 @@ local function aFontWithFallbacksIsMadeOnceFromFilesReadOnce()
 end
 
 aFontWithFallbacksIsMadeOnceFromFilesReadOnce()
+
+local function testTextStaysCenteredAndShrinksToFit()
+  local font = GraphicsUtil.getGlobalFont()
+  local drawnLeft, drawnScale
+  local originalPrint = love.graphics.print
+  for _, text in ipairs({"Jo", ("long name "):rep(10)}) do
+    love.graphics.print = function(_, _, left, _, _, scale) drawnLeft, drawnScale = left, scale end
+    GraphicsUtil.printWithinWidth(text, font, 100, 50, 100, 0.5)
+    love.graphics.print = originalPrint
+    local width = font:getWidth(text) * drawnScale
+    assert(math.abs(drawnLeft + width / 2 - 100) <= 0.5, text .. " isn't centered")
+    assert(math.abs(width - math.min(100, font:getWidth(text))) < 0.01, text .. " is " .. width .. " wide")
+  end
+end
+
+testTextStaysCenteredAndShrinksToFit()

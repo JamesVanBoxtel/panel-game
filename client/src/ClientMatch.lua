@@ -589,13 +589,9 @@ function ClientMatch:drawMatchLabel(drawable, themePositionOffset, scale)
   GraphicsUtil.draw(drawable, x, y, 0, scale, scale)
 end
 
-function ClientMatch:drawMatchTime(timeString, themePositionOffset, scale)
-  local x = self:matchelementOriginX() + themePositionOffset[1]
-  local y = self:matchelementOriginY() + themePositionOffset[2]
-  GraphicsUtil.draw_time(timeString, x, y, scale)
-end
-
-function ClientMatch:drawTimer()
+-- Returns the time as the match shows it
+---@return string text of the time played, or left in a match with a time limit
+function ClientMatch:getTimeText()
   local frames = 0
   local stack = self.stacks[1]
   if stack ~= nil and stack.engine.stopWatch ~= nil and tonumber(stack.engine.stopWatch) ~= nil then
@@ -609,10 +605,7 @@ function ClientMatch:drawTimer()
     end
   end
 
-  local timeString = frames_to_time_string(frames, self.engine.ended)
-
-  self:drawMatchLabel(themes[config.theme].images.IMG_time, themes[config.theme].timeLabel_Pos, themes[config.theme].timeLabel_Scale)
-  self:drawMatchTime(timeString, themes[config.theme].time_Pos, themes[config.theme].time_Scale)
+  return frames_to_time_string(frames, self.engine.ended)
 end
 
 function ClientMatch:drawMatchType()
@@ -714,8 +707,6 @@ function ClientMatch:render()
         self:drawMatchType()
       end
     end
-
-    self:drawTimer()
   end
 end
 

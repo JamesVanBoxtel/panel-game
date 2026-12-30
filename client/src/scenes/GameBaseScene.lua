@@ -22,6 +22,7 @@ local DebugSettings = require("client.src.debug.DebugSettings")
 local InputSource = require("client.src.input.InputSource")
 local UIKeyPress = require("client.src.input.UIKeyPress")
 local LobbyScene = require("client.src.scenes.LobbyScene")
+local MatchHUD = require("client.src.scenes.components.MatchHUD")
 local PauseScreen = require("client.src.scenes.components.PauseScreen")
 
 local LEAVE_HINT_SECONDS = 3
@@ -42,6 +43,7 @@ local SECONDS_BEFORE_BACK_LEAVES = 2
 ---@field droppedFrameCount integer
 ---@field lastPlayTime number? the love.timer time a local player was last still in the match
 ---@field match ClientMatch
+---@field matchHUD MatchHUD? over the match, drawn below the theme's foreground overlay
 ---@field customDraw (fun(self: GameBaseScene))?
 ---@field stage Stage
 ---@field stageBackground SceneAnimation the stage's animation, drawing its background image when it has none
@@ -220,7 +222,13 @@ function GameBaseScene:load()
 
   self:customLoad()
 
+  self:createMatchHUD()
   self:createPauseScreen()
+end
+
+-- Creates the time, win counts, names and health over the stacks, which are in their places by now
+function GameBaseScene:createMatchHUD()
+  self.matchHUD = MatchHUD({match = self.match, showsTime = self:isTimeShown()})
 end
 
 -- Creates the pause screen with its menu, shown while the match is paused
@@ -643,30 +651,12 @@ function GameBaseScene:drawForegroundOverlay()
 end
 
 function GameBaseScene:drawHUD()
-  if not self.match.isPaused then
-    for i, stack in ipairs(self.match.stacks) do
-      if stack.engine.stackOverConditions[MatchRules.StackOverConditions.SWAPS] then
-        stack:drawMoveCount()
-      end
-      if config.show_ingame_infos then
-        if not stack.engine.stackOverConditions[MatchRules.StackOverConditions.SWAPS] then
-          stack:drawScore()
-          stack:drawSpeed()
-        end
-        stack:drawMultibar()
-      end
-
-      if stack.player then
-        stack:drawPlayerName()
-        stack:drawWinCount()
-        stack:drawRating()
-      end
-
-      stack:drawLevel()
-      if stack.analytic and not DebugSettings.showStackDebugInfo() then
-        stack:drawAnalyticData()
-      end
+  local matchHUD = self.matchHUD
+  if matchHUD and not self.match.isPaused then
+    for _, stack in ipairs(self.match.stacks) do
+      self:drawStackHUD(stack)
     end
+    matchHUD:draw()
 
     local battleRoom = GAME.battleRoom
     local isSpectatorSpaceFreeOfDebugInfo = not DebugSettings.showStackDebugInfo()
@@ -675,6 +665,30 @@ function GameBaseScene:drawHUD()
     end
 
     self:drawCommunityMessage()
+  end
+end
+
+-- Draws what the theme places around a stack: its score, speed, multibar, level and so on
+---@param stack PlayerStack|ChallengeModePlayerStack
+function GameBaseScene:drawStackHUD(stack)
+  if stack.engine.stackOverConditions[MatchRules.StackOverConditions.SWAPS] then
+    stack:drawMoveCount()
+  end
+  if config.show_ingame_infos then
+    if not stack.engine.stackOverConditions[MatchRules.StackOverConditions.SWAPS] then
+      stack:drawScore()
+      stack:drawSpeed()
+    end
+    stack:drawMultibar()
+  end
+
+  if stack.player then
+    stack:drawRating()
+  end
+
+  stack:drawLevel()
+  if stack.analytic and not DebugSettings.showStackDebugInfo() then
+    stack:drawAnalyticData()
   end
 end
 
@@ -723,6 +737,12 @@ function GameBaseScene:genericOnMatchEnded(match)
   if self.saveReplay then
     FileUtils.saveReplay(match.replay)
   end
+end
+
+-- Override this method in subclasses to leave out the time
+---@return boolean
+function GameBaseScene:isTimeShown()
+  return true
 end
 
 -- Override this method in subclasses to disable taunt sounds

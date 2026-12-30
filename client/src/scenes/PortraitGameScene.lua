@@ -2,12 +2,15 @@ local GameBaseScene = require("client.src.scenes.GameBaseScene")
 local class = require("common.lib.class")
 local consts = require("common.engine.consts")
 local GraphicsUtil = require("client.src.graphics.graphics_util")
+local StackLayout = require("client.src.graphics.StackLayout")
 local ui = require("client.src.ui")
 local system = require("client.src.system")
 local DebugSettings = require("client.src.debug.DebugSettings")
 local Layout = require("client.src.ui.Layout")
 
 local TOUCHED_STACK_SCALE_AT_720_WIDE = 5
+local ROOM_FOR_OPPONENT_AT_720_WIDE = 20
+local BOTTOM_MARGIN = 2
 local MAX_RAISE_BUTTON_WIDTH = 70
 
 local PortraitGameScene = class(function(self, sceneParams)
@@ -16,24 +19,6 @@ end,
 GameBaseScene)
 
 PortraitGameScene.name = "PortraitGameScene"
-
----@param match ClientMatch
-local function getTimer(match)
-  local frames = 0
-  local stack = match.stacks[1]
-  if stack ~= nil and stack.engine.stopWatch ~= nil and tonumber(stack.engine.stopWatch) ~= nil then
-    frames = stack.engine.stopWatch
-  end
-
-  if match.engine.timeLimit then
-    frames = (match.engine.timeLimit * 60) - frames
-    if frames < 0 then
-      frames = 0
-    end
-  end
-
-  return frames_to_time_string(frames, match.engine.ended)
-end
 
 function PortraitGameScene:customLoad()
   local communityMessage = ui.Label.createBody({
@@ -47,15 +32,16 @@ function PortraitGameScene:customLoad()
 
   local timerScale = themes[config.theme].time_Scale
   self.uiRoot.timer = ui.PixelFontLabel({
-    text = getTimer(self.match),
+    text = self.match:getTimeText(),
     fontMap = themes[config.theme].fontMaps.time,
-    layoutRules = {floating = Layout.floatAt("centerTop", 0, 60)},
+    layoutRules = {floating = Layout.floatAt("centerTop", 0, 46)},
     xScale = timerScale,
     yScale = timerScale,
   })
   self.uiRoot:addChild(self.uiRoot.timer)
 
   self:flipToPortrait()
+  self.match:connectSignal("pauseChanged", self, PortraitGameScene.onPauseChanged)
 end
 
 function PortraitGameScene:drawBar(stack, image, quad, themePositionOffset, height, yOffset, rotate, scale)
@@ -70,6 +56,19 @@ function PortraitGameScene:drawBar(stack, image, quad, themePositionOffset, heig
   local y = (stack.panelOriginY + themePositionOffset[2] / 3) * stack.gfxScale
   quad:setViewport(0, quadY, imageWidth, imageHeight - quadY)
   GraphicsUtil.drawQuad(image, quad, x, y - height - yOffset, rotate, scale * stack.gfxScale / 3, scale * barYScale, 0, 0, 1)
+end
+
+-- Hides the name and health with the match, which isn't drawn while paused.
+---@param match ClientMatch
+function PortraitGameScene:onPauseChanged(match)
+  local nameAndHealthPlate = self.uiRoot.nameAndHealthPlate
+  if nameAndHealthPlate then
+    nameAndHealthPlate:setVisibility(not match.isPaused)
+  end
+end
+
+-- Leaves it out: this scene has its own in its ui root
+function PortraitGameScene:createMatchHUD()
 end
 
 -- when using the stack function, the multibar ends up somewhere
@@ -194,7 +193,10 @@ function PortraitGameScene:flipToPortrait()
 
   for _, player in ipairs(self.match.players) do
     if player:isLocalTouchPlayer() then
-      self:addRaiseButton(self.match:getStackOfPlayer(player))
+      local stack = self.match:getStackOfPlayer(player)
+      self.uiRoot.nameAndHealthPlate = ui.NameAndHealthPlate({stack = stack})
+      self.uiRoot:addChild(self.uiRoot.nameAndHealthPlate)
+      self:addRaiseButton(stack)
     end
   end
   self:layOutStacks()
@@ -222,8 +224,8 @@ function PortraitGameScene:addRaiseButton(stack)
   self.uiRoot:addChild(raiseButton)
 end
 
--- Fits the touched stack to the canvas's width, at the bottom, with the raise button right of it and other stacks small at the
--- top right
+-- Fits the touched stack to the canvas's width, at the bottom above its name and health, with the raise button right of it and
+-- other stacks small at the top right
 function PortraitGameScene:layOutStacks()
   local canvasWidth, canvasHeight = GAME:getCanvasSize()
   self.laidOutWidth, self.laidOutHeight = canvasWidth, canvasHeight
@@ -233,9 +235,12 @@ function PortraitGameScene:layOutStacks()
     local stack = self.match:getStackOfPlayer(player)
     if player:isLocalTouchPlayer() then
       stack.gfxScale = TOUCHED_STACK_SCALE_AT_720_WIDE * canvasScale
-      local frameX = (canvasWidth - stack:canvasWidth()) / 2
-      stack:moveToPosition(frameX, canvasHeight - stack:canvasHeight())
-      self.uiRoot.raiseButton:setLayoutRule("sizing", Layout.fixedSize(math.min(frameX, MAX_RAISE_BUTTON_WIDTH), stack:canvasHeight() / 2))
+      local frameX = (canvasWidth - stack:canvasWidth()) / 2 - ROOM_FOR_OPPONENT_AT_720_WIDE * canvasScale
+      local heightWithHealth = (StackLayout.HEALTH_Y + StackLayout.HEALTH_AREA_HEIGHT) * stack.gfxScale
+      stack:moveToPosition(frameX, canvasHeight - BOTTOM_MARGIN - heightWithHealth)
+      self.uiRoot.nameAndHealthPlate:placeBelowStack()
+      local raiseButtonWidth = math.min(canvasWidth - frameX - stack:canvasWidth(), MAX_RAISE_BUTTON_WIDTH)
+      self.uiRoot.raiseButton:setLayoutRule("sizing", Layout.fixedSize(raiseButtonWidth, stack:canvasHeight() / 2))
     else
       stack.gfxScale = 1
       stack.canvas = true
@@ -263,13 +268,13 @@ function PortraitGameScene:returnToLandscape()
   end
   for _, player in ipairs(self.match.players) do
     if player:isLocalTouchPlayer() then
-      self.match:getStackOfPlayer(player).gfxScale = 3
+      self.match:getStackOfPlayer(player).gfxScale = StackLayout.USUAL_SCALE
     end
   end
 end
 
 function PortraitGameScene:customRun()
-  self.uiRoot.timer:setText(getTimer(self.match))
+  self.uiRoot.timer:setText(self.match:getTimeText())
 end
 
 function PortraitGameScene:startNextScene()

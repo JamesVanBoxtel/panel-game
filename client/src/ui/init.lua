@@ -100,6 +100,8 @@ local ui = {
   MenuTabs = import("./MenuTabs"),
   ---@source ModMenuItem.lua
   ModMenuItem = import("./ModMenuItem"),
+  ---@source NameAndHealthPlate.lua
+  NameAndHealthPlate = import("./NameAndHealthPlate"),
   ---@source PillMenuItem.lua
   PillMenuItem = import("./PillMenuItem"),
   ---@source PixelFontLabel.lua
@@ -134,10 +136,14 @@ local ui = {
   TabsMenuItem = import("./TabsMenuItem"),
   ---@source TextButton.lua
   TextButton = import("./TextButton"),
+  ---@source TimePlate.lua
+  TimePlate = import("./TimePlate"),
   ---@source TopBar.lua
   TopBar = import("./TopBar"),
   ---@source UiElement.lua
   UiElement = import("./UIElement"),
+  ---@source WinCountPlate.lua
+  WinCountPlate = import("./WinCountPlate"),
 }
 
 return ui

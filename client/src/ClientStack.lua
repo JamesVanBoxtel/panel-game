@@ -3,7 +3,10 @@ local consts = require("common.engine.consts")
 local ReplayV3 = require("common.data.ReplayV3")
 local Signal = require("common.lib.signal")
 local GraphicsUtil = require("client.src.graphics.graphics_util")
+local StackLayout = require("client.src.graphics.StackLayout")
 local ModController = require("client.src.mods.ModController")
+
+local STACK_Y_THEMES_PLACE_LABELS_FOR = 108
 
 -- Draws an image at the given spot while scaling all coordinate and scale values with stack.gfxScale
 local function drawGfxScaled(stack, img, x, y, rot, xScale, yScale)
@@ -35,6 +38,7 @@ end
 ---@field multi_shakeQuad love.Quad
 ---@field danger_music boolean
 ---@field garbageSource ClientStack The stack the garbage assets are used from
+---@field labelOriginY number what the theme's positions beside the stack count from
 ---@field assets IngameAssetPack
 ---@field renderIndex integer determines the position of the stack and how some elements are rendered
 ---@field player_number integer used for display ordering
@@ -69,7 +73,7 @@ function(self, args)
   self.baseHeight = 204
   self.panelOriginXOffset = 4
   self.panelOriginYOffset = 4
-  self.gfxScale = 3
+  self.gfxScale = StackLayout.USUAL_SCALE
   -- stacks no longer have a canvas but some functions bool check it to determine whether they should run or not
   -- mostly for tests / not running extra in some scenarios; should be removed once they have been adjusted
   self.canvas = true
@@ -107,7 +111,7 @@ function ClientStack:elementOriginY(cameFromLegacyScoreOffset, legacyOffsetIsAlr
   assert(legacyOffsetIsAlreadyScaled ~= nil)
   local y = 208
   if cameFromLegacyScoreOffset == false or themes[config.theme]:offsetsAreFixed() then
-    y = self.panelOriginY
+    y = self.labelOriginY
     if legacyOffsetIsAlreadyScaled == false or themes[config.theme]:offsetsAreFixed() then
       y = y * self.gfxScale
     end
@@ -263,7 +267,14 @@ function ClientStack:moveForRenderIndex(renderIndex)
     frameOriginNonScaled = outerNonScaled - stackWidth
   end
   
-  self:moveToPosition(frameOriginNonScaled, self.baseWidth + self.panelOriginXOffset)
+  self:moveToUsualHeight(frameOriginNonScaled)
+end
+
+-- Moves the stack where its health fits below it, and leaves its labels where themes place them.
+---@param x integer in screen coordinates
+function ClientStack:moveToUsualHeight(x)
+  self:moveToPosition(x, StackLayout.USUAL_Y)
+  self.labelOriginY = STACK_Y_THEMES_PLACE_LABELS_FOR / self.gfxScale + self.panelOriginYOffset
 end
 
 -- Positions the stack centered on screen (for puzzle mode)
@@ -271,7 +282,7 @@ function ClientStack:moveToCenterPosition()
   local stackWidthUnscaled = self.baseWidth + self.panelOriginXOffset
   local centeredX = (consts.CANVAS_WIDTH - stackWidthUnscaled * self.gfxScale) / 2
 
-  self:moveToPosition(centeredX, self.baseWidth + self.panelOriginXOffset)
+  self:moveToUsualHeight(centeredX)
 end
 
 ---@param x integer in screen coordinates
@@ -281,9 +292,16 @@ function ClientStack:moveToPosition(x, y)
   self.frameOriginY = y / self.gfxScale
   self.panelOriginX = self.frameOriginX + self.panelOriginXOffset
   self.panelOriginY = self.frameOriginY + self.panelOriginYOffset
+  self.labelOriginY = self.panelOriginY
   local stackWidth = self.mirror_x == -1 and self:canvasWidth() or 0
   local outerNonScaled = x + stackWidth
   self.origin_x = (self.panelOriginXOffset * self.mirror_x) + (outerNonScaled / self.gfxScale)
+end
+
+-- Returns if the stack starts with more than 1 health. A stack with only 1 is out as soon as it stays topped out.
+---@return boolean
+function ClientStack:hasHealthToSpare()
+  return self:getMaxHealth() > 1
 end
 
 -- to be used in conjunction with resetDrawArea
@@ -378,6 +396,14 @@ function ClientStack:canvasHeight()
   return self.baseHeight * self.gfxScale
 end
 
+-- Draws the multibar, which themes place beside the stack, not among the labels.
+function ClientStack:drawMultibar()
+  love.graphics.push("transform")
+  love.graphics.translate(0, (self.panelOriginY - self.labelOriginY) * self.gfxScale)
+  self:drawMultibarFromLabelOrigin()
+  love.graphics.pop()
+end
+
 -- Draws the multibar at the place the theme gives it, and the seconds that don't fit on it as a number
 ---@param stop_time integer in frames
 ---@param shake_time integer in frames
@@ -433,16 +459,6 @@ function ClientStack:drawAbsoluteMultibar(stop_time, shake_time, pre_stop_time)
       self:drawString(string.format("%." .. themes[config.theme].multibar_LeftoverTime_Decimals .. "f", remainingSeconds), overtimePos, false, 20)
     end
   end
-end
-
-function ClientStack:drawPlayerName()
-  local username = (self.player.name or "")
-  self:drawString(username, themes[config.theme].name_Pos, true, themes[config.theme].name_Font_Size)
-end
-
-function ClientStack:drawWinCount()
-  self:drawLabel(self.assets.wins, themes[config.theme].winLabel_Pos, themes[config.theme].winLabel_Scale, true)
-  self:drawNumber(self.player:getWinCountForDisplay(), themes[config.theme].win_Pos, themes[config.theme].win_Scale, true)
 end
 
 function ClientStack.attackSoundInfoForMatch(isChainLink, chainSize, comboSize, metalCount)
@@ -551,6 +567,12 @@ function ClientStack:runGameOver()
   error("did not implement runGameOver")
 end
 
+-- Returns how much health the stack starts with
+---@return integer
+function ClientStack:getMaxHealth()
+  error("did not implement getMaxHealth")
+end
+
 -- Returns if the stack has inputs it hasn't played yet
 ---@return boolean
 function ClientStack:hasInputsToPlay()
@@ -560,6 +582,41 @@ end
 -- Takes what the player of the stack presses this frame
 ---@return string? input nil for a stack that plays by itself
 function ClientStack:readControls()
+end
+
+-- Draws the multibar where a theme places it, from the origin of the labels
+function ClientStack:drawMultibarFromLabelOrigin()
+  error("did not implement drawMultibarFromLabelOrigin")
+end
+
+-- Draws how many swaps the player made, or has left in a match that limits them
+function ClientStack:drawMoveCount()
+  error("did not implement drawMoveCount")
+end
+
+-- Draws the stack's score
+function ClientStack:drawScore()
+  error("did not implement drawScore")
+end
+
+-- Draws the speed the stack rises at
+function ClientStack:drawSpeed()
+  error("did not implement drawSpeed")
+end
+
+-- Draws the player's rating or league
+function ClientStack:drawRating()
+  error("did not implement drawRating")
+end
+
+-- Draws the level the stack is played on
+function ClientStack:drawLevel()
+  error("did not implement drawLevel")
+end
+
+-- Draws the counts of the stack's combos, chains and garbage
+function ClientStack:drawAnalyticData()
+  error("did not implement drawAnalyticData")
 end
 
 ---@return boolean
