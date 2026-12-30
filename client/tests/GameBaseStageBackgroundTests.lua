@@ -8,10 +8,10 @@ local consts = require("common.engine.consts")
 
 local TEST_DATA = "client/tests/StageBackgroundTestData/"
 
--- Returns a game scene playing on the stage in the given test folder, without the match the scene would load it for
+-- Returns a game scene playing on the stage in the given test folder, with an empty match
 local function gameOnStage(folderName)
   local path = TEST_DATA .. folderName
-  local game = setmetatable({animator = Animator()}, {__index = GameBaseScene})
+  local game = setmetatable({animator = Animator(), match = {}}, {__index = GameBaseScene})
   game.stage = Stage(path, folderName)
   game.stage.images.background = love.graphics.newImage(path .. "/background.png")
   game:loadStageBackground()

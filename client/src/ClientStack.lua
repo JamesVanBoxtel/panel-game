@@ -37,7 +37,9 @@ end
 ---@field multi_stopQuad love.Quad
 ---@field multi_shakeQuad love.Quad
 ---@field danger_music boolean
----@field garbageSource ClientStack The stack the garbage assets are used from
+---@field garbageSource ClientStack The stack the garbage assets are used from, unless the garbage names its sender
+---@field garbageSourcesByIndex ClientStack[] every stack that sends this one garbage, by the index of its engine stack
+---@field isAudible boolean if the stack plays sounds and counts for the danger music
 ---@field labelOriginY number what the theme's positions beside the stack count from
 ---@field assets IngameAssetPack
 ---@field renderIndex integer determines the position of the stack and how some elements are rendered
@@ -79,6 +81,8 @@ function(self, args)
   self.canvas = true
   self.portraitFade = 0
 
+  self.garbageSourcesByIndex = {}
+  self.isAudible = true
   self.danger_music = false
   self.combo_chain_play = nil
 
@@ -449,8 +453,9 @@ end
 
 -- Remembers a stack whose garbage this one may get, to draw the garbage with its art
 ---@param garbageSource ClientStack
-function ClientStack:setGarbageSource(garbageSource)
+function ClientStack:addGarbageSource(garbageSource)
   self.garbageSource = garbageSource
+  self.garbageSourcesByIndex[garbageSource.engine.which] = garbageSource
 end
 
 function ClientStack:setMaxRunsPerFrame(maxRunsPerFrame)
@@ -495,7 +500,7 @@ function ClientStack:deinit()
   GraphicsUtil:releaseQuad(self.multi_shakeQuad)
 end
 
----@alias GarbageTarget {frameOriginX: number, frameOriginY: number, mirror_x: integer, canvasWidth: number}
+---@alias GarbageTarget {frameOriginX: number, frameOriginY: number, mirror_x: integer, gfxScale: number, canvasWidth: fun(self: GarbageTarget): number}
 
 ---@param garbageTarget GarbageTarget
 function ClientStack:setGarbageTarget(garbageTarget)

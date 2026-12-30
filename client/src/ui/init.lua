@@ -102,6 +102,8 @@ local ui = {
   ModMenuItem = import("./ModMenuItem"),
   ---@source NameAndHealthPlate.lua
   NameAndHealthPlate = import("./NameAndHealthPlate"),
+  ---@source NameBelowHealthPlate.lua
+  NameBelowHealthPlate = import("./NameBelowHealthPlate"),
   ---@source PillMenuItem.lua
   PillMenuItem = import("./PillMenuItem"),
   ---@source PixelFontLabel.lua
@@ -126,6 +128,8 @@ local ui = {
   Slider = import("./Slider"),
   ---@source SliderMenuItem.lua
   SliderMenuItem = import("./SliderMenuItem"),
+  ---@source StackCell.lua
+  StackCell = import("./StackCell"),
   ---@source StackElement.lua
   StackElement = import("./StackElement"),
   ---@source StackPanel.lua

@@ -1,3 +1,4 @@
+local DateFormat = require("client.src.DateFormat")
 local GraphicsUtil = require("client.src.graphics.graphics_util")
 local StackLayout = require("client.src.graphics.StackLayout")
 local Theme = require("client.src.mods.Theme")
@@ -6,6 +7,7 @@ local MEASURING_FONT_SIZE = 100
 local FRAME_EDGE = 3.3
 local HEART_HEIGHT_SHARE = 0.5
 local HEALTH_GAP = 2.5
+local HEART_WEIGHT = 0.3
 
 local PLATE_COLOR = {0.06, 0.07, 0.2}
 local PLATE_BORDER_COLOR = {0.12, 0.29, 0.79}
@@ -178,7 +180,7 @@ end
 ---@param centerY number
 ---@param width number has room for a number of three digits
 ---@param plateHeight number
----@param alignment "left"|"right" the end of the area that the heart is at
+---@param alignment "left"|"center"|"right" the end of the area that the heart is at, or center for the weight of number and heart in its middle
 ---@return number innerEnd of the room for a number of as many digits, the same whichever digits they are
 function MatchPlates.drawHealthNumber(stack, x, centerY, width, plateHeight, alignment)
   local sizes = getHealthSizes(stack, width, plateHeight)
@@ -202,12 +204,65 @@ function MatchPlates.drawHealthNumber(stack, x, centerY, width, plateHeight, ali
   end
 
   local numberRight = x + width - padding - heartWidth - gap
+  if alignment == "center" then
+    local numberWidth = #text * font:getWidth("0123456789") / 10
+    local heartWeight = heartWidth * HEART_WEIGHT
+    local weightCenter = (heartWeight * (gap + heartWidth / 2) - numberWidth * numberWidth / 2) / (numberWidth + heartWeight)
+    numberRight = math.min(numberRight, x + width / 2 - weightCenter)
+  end
   local lastDigit = text:sub(-1)
   local _, inkRight = GraphicsUtil.getGlyphInk(font, lastDigit)
   local emptyWidthRightOfInk = font:getWidth(lastDigit) - inkRight
   GraphicsUtil.draw(heart, numberRight + gap, heartY, 0, heartScale, heartScale)
   GraphicsUtil.printWithinWidth(text, font, numberRight + emptyWidthRightOfInk, centerY, textWidth, 1)
   return numberRight - numberRoom
+end
+
+-- Returns the place a stack's team finished in, if there is one to show in place of the stack's health: a winner keeps their health.
+---@param stack ClientStack
+---@param place integer?
+---@return integer?
+function MatchPlates.getPlaceReplacingHealth(stack, place)
+  if stack:game_ended() or not stack:hasHealthToSpare() then
+    return place
+  end
+end
+
+-- Returns the name of the stack's player, after the place if one is given
+---@param stack ClientStack
+---@param placeBeforeName integer?
+---@return string
+function MatchPlates.getNameText(stack, placeBeforeName)
+  if placeBeforeName then
+    return DateFormat.formatOrdinal(placeBeforeName) .. "  " .. stack.player.name
+  end
+  return stack.player.name
+end
+
+-- Draws the place a stack's team finished in where its health was, in an area of a framed plate.
+---@param stack ClientStack
+---@param place integer
+---@param x number
+---@param centerY number
+---@param width number
+---@param plateHeight number
+---@param alignment "left"|"center"|"right"
+---@return number innerEnd of the text, for left and right
+function MatchPlates.drawPlace(stack, place, x, centerY, width, plateHeight, alignment)
+  local font = GAME.theme:getFont(Theme.FONT_NAMES.HEADING, getHealthSizes(stack, width, plateHeight).fontSize)
+  local text = DateFormat.formatOrdinal(place)
+  local padding = MatchPlates.getTextPadding(stack)
+  local maxWidth = width - 2 * padding
+  local textWidth = math.min(maxWidth, font:getWidth(text))
+  if alignment == "left" then
+    GraphicsUtil.printWithinWidth(text, font, x + padding, centerY, maxWidth, 0)
+    return x + padding + textWidth
+  elseif alignment == "center" then
+    GraphicsUtil.printWithinWidth(text, font, x + width / 2, centerY, maxWidth, 0.5)
+    return x + (width + textWidth) / 2
+  end
+  GraphicsUtil.printWithinWidth(text, font, x + width - padding, centerY, maxWidth, 1)
+  return x + width - padding - textWidth
 end
 
 return MatchPlates

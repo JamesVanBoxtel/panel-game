@@ -43,7 +43,7 @@ local SECONDS_BEFORE_BACK_LEAVES = 2
 ---@field droppedFrameCount integer
 ---@field lastPlayTime number? the love.timer time a local player was last still in the match
 ---@field match ClientMatch
----@field matchHUD MatchHUD? over the match, drawn below the theme's foreground overlay
+---@field matchHUD MatchHUD? over a match of up to two stacks, drawn below the theme's foreground overlay
 ---@field customDraw (fun(self: GameBaseScene))?
 ---@field stage Stage
 ---@field stageBackground SceneAnimation the stage's animation, drawing its background image when it has none
@@ -226,9 +226,12 @@ function GameBaseScene:load()
   self:createPauseScreen()
 end
 
--- Creates the time, win counts, names and health over the stacks, which are in their places by now
+-- Creates the time, win counts, names and health over the stacks, which are in their places by now. A match with more stacks
+-- than two has a view with its own.
 function GameBaseScene:createMatchHUD()
-  self.matchHUD = MatchHUD({match = self.match, showsTime = self:isTimeShown()})
+  if not self.match.multiStackView then
+    self.matchHUD = MatchHUD({match = self.match, showsTime = self:isTimeShown()})
+  end
 end
 
 -- Creates the pause screen with its menu, shown while the match is paused
@@ -585,9 +588,14 @@ function GameBaseScene:loadStageBackground()
   self.stageBackground = SceneAnimation(Stage.ANIMATED_BACKGROUND_FILE, self.stage.path, self.animator, image)
 end
 
--- Plays the stage's background on the scene's animator and advances it, see Scene.updateAnimations
+-- Plays the stage's background on the scene's animator and advances it, see Scene.updateAnimations, and gives the stacks of a
+-- match with more than two their places
 ---@param dt number seconds since the last update
 function GameBaseScene:updateAnimations(dt)
+  local multiStackView = self.match.multiStackView
+  if multiStackView then
+    multiStackView:updateLayout()
+  end
   self.stageBackground:play(self.animator)
   Scene.updateAnimations(self, dt)
 end
@@ -638,7 +646,7 @@ end
 function GameBaseScene:drawBackground()
   self:drawStageBackground()
   local backgroundOverlay = themes[config.theme].images.bg_overlay
-  if backgroundOverlay then
+  if backgroundOverlay and not self.match.multiStackView then
     GraphicsUtil.drawBackgroundCovering(backgroundOverlay)
   end
 end

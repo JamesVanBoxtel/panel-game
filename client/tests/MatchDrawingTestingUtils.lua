@@ -9,11 +9,17 @@ local MatchDrawingTestingUtils = {}
 
 -- Leaves out the drawing that needs a character's pictures, which these matches don't load.
 ---@param match ClientMatch
+---@return integer[] draws how often each stack was drawn since
 function MatchDrawingTestingUtils.skipDrawingOfCharacters(match)
-  for _, stack in ipairs(match.stacks) do
-    stack.render = function() end
+  local draws = {}
+  for i, stack in ipairs(match.stacks) do
+    draws[i] = 0
+    stack.render = function()
+      draws[i] = draws[i] + 1
+    end
     stack.drawAnalyticData = function() end
   end
+  return draws
 end
 
 -- Counts the texts written while drawing

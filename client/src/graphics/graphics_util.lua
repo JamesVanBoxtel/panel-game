@@ -536,6 +536,19 @@ function GraphicsUtil.printf(str, x, y, limit, halign, color, scale, font_delta_
   GraphicsUtil.setColor(1,1,1,1)
 end
 
+-- Draws a line of text whose middle is at x, y
+---@param text string
+---@param x number
+---@param y number
+---@param fontSize integer
+---@param color number[]? white by default
+function GraphicsUtil.printCentered(text, x, y, fontSize, color)
+  local font = GraphicsUtil.getGlobalFontWithSize(fontSize)
+  local left = math.floor(x - font:getWidth(text) / 2 + 0.5)
+  local top = math.floor(y - font:getHeight() / 2 + 0.5)
+  GraphicsUtil.printf(text, left, top, nil, "left", color, nil, fontSize - GraphicsUtil.fontSize)
+end
+
 -- Draws a line of text with a shadow, the middle of its digits at the height of y, smaller if it would be wider than maxWidth
 ---@param text string
 ---@param font love.Font made by getFontWithFallbacks

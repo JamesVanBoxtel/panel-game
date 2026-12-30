@@ -104,7 +104,7 @@ Like the regular backgrounds they need to be placed inside of the background sub
 Background drawn on top of the stage background.  
 Use this to give sufficient background contrast to your other theme elements!  
 Usually this should be a .png that is transparent in most parts.  
-It is optional.
+It is optional and is only drawn in matches of up to two players.
 The time, the win counts, and each player's name and health already have a plate of their own.
 
 #### fg_overlay

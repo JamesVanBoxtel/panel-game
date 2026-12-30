@@ -10,6 +10,8 @@ local MAX_DISPLAY_ITEMS = 7
 -- Sender is the sender of these attacks, must implement clock, frameOriginX, frameOriginY, and character
 local Telegraph = {}
 
+Telegraph.HEIGHT_ABOVE_STACK = TELEGRAPH_HEIGHT + TELEGRAPH_PADDING
+
 --The telegraph_attack_animation below refers the little loop shape attacks make before they start traveling toward the target.
 local telegraph_attack_animation_speed = {
     4,4,4,4,4,2,2,2,2,1,
@@ -57,6 +59,10 @@ for k, animation in ipairs(leftward_or_rightward) do
   end
 end
 
+-- Returns the left end of a place on the receiver's telegraph, in its units
+---@param receiver GarbageTarget
+---@param index integer from 0, the place nearest the stack's outer end
+---@return number
 function Telegraph:telegraphRenderXPosition(receiver, index)
   local increment = -TELEGRAPH_BLOCK_WIDTH * receiver.mirror_x
 
@@ -106,18 +112,19 @@ function Telegraph:renderAttack(sender, receiver, frameEarned, telegraphIndex, r
 
   local character = sender.character
   local width, height = character.telegraph_garbage_images["attack"]:getDimensions()
-  local attackScale = receiver.gfxScale * 16 / math.max(width, height) -- keep image ratio
+  local imageScale = 16 / math.max(width, height)
 
   if sender.opacityForFrame then
     GraphicsUtil.setColor(1, 1, 1, sender:opacityForFrame(attackFrame, 1, 8))
   end
 
   local destinationX = self:telegraphRenderXPosition(receiver, telegraphIndex) + (TELEGRAPH_BLOCK_WIDTH / 2) - ((TELEGRAPH_BLOCK_WIDTH / 16) / 2)
+  destinationX = destinationX * receiver.gfxScale
 
   local attackX = (colOrigin - 1) * 16 + sender.panelOriginX
   local attackY = (11 - rowOrigin) * 16 + sender.panelOriginY + (sender.displacement or 0)
   -- -1 for left, 1 for right
-  local horizontalDirection = math.sign(destinationX - attackX)
+  local horizontalDirection = math.sign(destinationX - attackX * sender.gfxScale)
 
   -- We can't guarantee every frame was rendered, so we must calculate the exact location regardless of how many frames happened.
   for frame = 1, math.min(attackFrame - self:attackAnimationStartFrame(), #telegraph_attack_animation_speed) do
@@ -129,7 +136,8 @@ function Telegraph:renderAttack(sender, receiver, frameEarned, telegraphIndex, r
   --  that is mostly independent of where the attack goes after (except for choosing the side around which to loop)
   if attackFrame <= #telegraph_attack_animation_speed + self:attackAnimationStartFrame() then
     -- if we aren't past the loopy part yet, draw directly
-    GraphicsUtil.draw(character.telegraph_garbage_images["attack"], attackX * receiver.gfxScale, attackY * receiver.gfxScale, 0, attackScale, attackScale)
+    local attackScale = sender.gfxScale * imageScale
+    GraphicsUtil.draw(character.telegraph_garbage_images["attack"], attackX * sender.gfxScale, attackY * sender.gfxScale, 0, attackScale, attackScale)
   else
     -- if we are, attackOriginX and attackOriginY are set to the end of the loopy animation now
     -- that means we have to calculate the distance to the desired garbage
@@ -141,11 +149,14 @@ function Telegraph:renderAttack(sender, receiver, frameEarned, telegraphIndex, r
     attackFrame = attackFrame - (self:attackAnimationStartFrame() + #telegraph_attack_animation_speed)
     local percent =  attackFrame / Telegraph.totalTimeAfterLoopToDestination
 
-    local destinationY = receiver.frameOriginY - TELEGRAPH_HEIGHT - 2 * TELEGRAPH_PADDING
+    local destinationY = (receiver.frameOriginY - Telegraph.HEIGHT_ABOVE_STACK - TELEGRAPH_PADDING) * receiver.gfxScale
+    attackX = attackX * sender.gfxScale
+    attackY = attackY * sender.gfxScale
     attackX = attackX + percent * (destinationX - attackX)
     attackY = attackY + percent * (destinationY - attackY)
 
-    GraphicsUtil.draw(character.telegraph_garbage_images["attack"], attackX * receiver.gfxScale, attackY * receiver.gfxScale, 0, attackScale, attackScale)
+    local attackScale = (sender.gfxScale + percent * (receiver.gfxScale - sender.gfxScale)) * imageScale
+    GraphicsUtil.draw(character.telegraph_garbage_images["attack"], attackX, attackY, 0, attackScale, attackScale)
   end
 
   GraphicsUtil.setColor(1, 1, 1, 1)
@@ -154,14 +165,22 @@ end
 function Telegraph:renderAttacks(sender, receiver)
   for i = #sender.engine.outgoingGarbage.stagedGarbage, 1, -1 do
     local garbage = sender.engine.outgoingGarbage.stagedGarbage[i]
-    local drawIndex = math.abs(i - #sender.engine.outgoingGarbage.stagedGarbage)
-    if garbage.isChain and garbage.links then
-      for frameEarned, location in pairs(garbage.links) do
-        self:renderAttack(sender, receiver, frameEarned, drawIndex, location.rowEarned, location.colEarned)
-      end
-    else
-      self:renderAttack(sender, receiver, garbage.frameEarned, drawIndex, garbage.rowEarned, garbage.colEarned)
+    self:renderAttacksOfGarbage(sender, receiver, garbage, math.abs(i - #sender.engine.outgoingGarbage.stagedGarbage))
+  end
+end
+
+-- Draws the attack a piece of garbage was earned with, a chain's garbage having one for each link.
+---@param sender ClientStack
+---@param receiver ClientStack
+---@param garbage Garbage
+---@param telegraphIndex integer
+function Telegraph:renderAttacksOfGarbage(sender, receiver, garbage, telegraphIndex)
+  if garbage.isChain and garbage.links then
+    for frameEarned, location in pairs(garbage.links) do
+      self:renderAttack(sender, receiver, frameEarned, telegraphIndex, location.rowEarned, location.colEarned)
     end
+  else
+    self:renderAttack(sender, receiver, garbage.frameEarned, telegraphIndex, garbage.rowEarned, garbage.colEarned)
   end
 end
 
@@ -170,7 +189,7 @@ local iconWidth = 24
 
 function Telegraph:renderStageGarbageIcon(sender, receiver, garbage, telegraphIndex)
   local character = sender.character
-  local y = (receiver.frameOriginY - TELEGRAPH_HEIGHT - TELEGRAPH_PADDING) * receiver.gfxScale
+  local y = (receiver.frameOriginY - Telegraph.HEIGHT_ABOVE_STACK) * receiver.gfxScale
   local x = self:telegraphRenderXPosition(receiver, telegraphIndex) * receiver.gfxScale
   local image
   if garbage.isChain then

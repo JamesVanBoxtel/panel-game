@@ -233,6 +233,8 @@ local allTests = {
   "client.tests.ClientMatchTests",
   "client.tests.TelegraphTests",
   "client.tests.MatchHUDTests",
+  "client.tests.StackGridLayoutTests",
+  "client.tests.MultiStackViewTests",
   "client.tests.BugReportTests",
   "client.tests.BugReportReviewSceneTests",
   "client.tests.BugReportSceneTests",

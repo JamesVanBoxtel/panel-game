@@ -11,17 +11,21 @@ local NAME_FONT_SIZE = 26
 
 ---@class NameAndHealthPlateOptions : UiElementOptions
 ---@field stack PlayerStack|ChallengeModePlayerStack
+---@field match ClientMatch? to show the place of the stack once it has one
 
 -- One plate below a stack of the usual size and its multibar, with its name and, if it has more than 1, its health at the outer
--- end. It floats there in a parent that covers the canvas, so it is created once the stack has its place.
+-- end. The place of a stack that is out replaces its health, and that of a winner is before the name.
+-- It floats there in a parent that covers the canvas, so it is created once the stack has its place.
 ---@class NameAndHealthPlate : UiElement
 ---@field stack PlayerStack|ChallengeModePlayerStack
+---@field match ClientMatch?
 ---@overload fun(options: NameAndHealthPlateOptions): NameAndHealthPlate
 local NameAndHealthPlate = class(
 ---@param self NameAndHealthPlate
 ---@param options NameAndHealthPlateOptions
 function(self, options)
   self.stack = options.stack
+  self.match = options.match
   self:placeBelowStack()
 end, UiElement)
 
@@ -34,7 +38,7 @@ function NameAndHealthPlate:placeBelowStack()
   self:setLayoutRule("floating", Layout.floatAt("leftTop", area.x, area.y))
 end
 
--- Draws the plate below the stack
+-- Draws the plate below the stack, with the place it finished in where its health was once it is out
 function NameAndHealthPlate:drawSelf()
   local stack = self.stack
   -- the layout only has even places, while a stack's frame can be at an odd one
@@ -45,7 +49,18 @@ function NameAndHealthPlate:drawSelf()
   local padding = MatchPlates.getTextPadding(stack)
   local nameLeft, nameRight = left + padding, left + width - padding
   local healthWidth = width * MatchPlates.HEALTH_SHARE_BESIDE_NAME
-  if stack:hasHealthToSpare() then
+  local match = self.match
+  local place = match and match.engine:getPlaceOfStack(stack.engine.which)
+  local placeReplacingHealth = MatchPlates.getPlaceReplacingHealth(stack, place)
+  if placeReplacingHealth then
+    place = nil
+    MatchPlates.drawFramedPlate(stack, left, top, width, height)
+    if stack.mirror_x == 1 then
+      nameLeft = MatchPlates.drawPlace(stack, placeReplacingHealth, left, centerY, healthWidth, height, "left")
+    else
+      nameRight = MatchPlates.drawPlace(stack, placeReplacingHealth, left + width - healthWidth, centerY, healthWidth, height, "right")
+    end
+  elseif stack:hasHealthToSpare() then
     MatchPlates.drawHealthPlate(stack, left, top, width, height)
     if stack.mirror_x == 1 then
       nameLeft = MatchPlates.drawHealthNumber(stack, left, centerY, healthWidth, height, "left")
@@ -56,8 +71,8 @@ function NameAndHealthPlate:drawSelf()
     MatchPlates.drawFramedPlate(stack, left, top, width, height)
   end
   local font = GAME.theme:getFont(Theme.FONT_NAMES.STRONG, NAME_FONT_SIZE)
-  GraphicsUtil.printWithinWidth(stack.player.name, font, (nameLeft + nameRight) / 2, centerY, nameRight - nameLeft, 0.5,
-                                MatchPlates.getNameColor(stack))
+  GraphicsUtil.printWithinWidth(MatchPlates.getNameText(stack, place), font, (nameLeft + nameRight) / 2, centerY, nameRight - nameLeft, 0.5,
+                           MatchPlates.getNameColor(stack))
 end
 
 return NameAndHealthPlate

@@ -13,6 +13,7 @@ local CharacterLoader = require("client.src.mods.CharacterLoader")
 local ReplayV3 = require("common.data.ReplayV3")
 local GraphicsUtil = require("client.src.graphics.graphics_util")
 local Telegraph = require("client.src.graphics.Telegraph")
+local MultiStackView = require("client.src.graphics.MultiStackView")
 local MatchParticipant = require("client.src.MatchParticipant")
 local ChallengeModePlayerStack = require("client.src.ChallengeModePlayerStack")
 local MatchServerConnection = require("client.src.network.MatchServerConnection")
@@ -38,6 +39,7 @@ local DebugSettings = require("client.src.debug.DebugSettings")
 ---@field winners (Player|ChallengeModePlayer)[]? nil until the match has ended
 ---@field panelSource PanelSource
 ---@field gameMode GameMode
+---@field multiStackView MultiStackView? draws the stacks of a match with more than two, set once the match started
 ---@field serverConnection MatchServerConnection? nil for an offline match
 ---@field stackSettings table<MatchParticipant, StackSettings> what each player's stack is created with, unless made from a replay
 
@@ -228,6 +230,11 @@ function ClientMatch:run()
   self:recordInputs()
 
   local runs = math.max(unpack(self.engine:run()))
+  for _, stack in ipairs(self.stacks) do
+    if stack:game_ended() then
+      stack:runGameOver()
+    end
+  end
 
   local serverConnection = self.serverConnection
   if serverConnection then
@@ -347,16 +354,16 @@ function ClientMatch:start()
 
   self.engine:start()
 
-  -- outgoing garbage is already correctly directed by Match
-  -- but the relationship is indirect between engine stacks to reduce coupling
-  -- for rendering telegraph, it helps to explicitly know where garbage is being sent
-  -- match already tracks garbage directions as n to n to theoretically support more than 2 players
-  -- (there are some other pieces missing still to actually support that)
-  -- here on client side we can simply acknowledge that only up to 2 players per match are supported
-
-  self:moveStacks()
+  if #self.stacks > 2 then
+    self.multiStackView = MultiStackView(self)
+  else
+    self:moveStacks()
+  end
   for _, stack in ipairs(self.stacks) do
     stack:connectSignal("dangerMusicChanged", self, self.updateDangerMusic)
+    if self.multiStackView then
+      stack.engine:connectSignal("gameOver", self, self.updateDangerMusic)
+    end
   end
 
   if self.engine.timeLimit then
@@ -390,6 +397,10 @@ end
 function ClientMatch:deinit()
   for i = 1, #self.stacks do
     self.stacks[i]:deinit()
+  end
+  local multiStackView = self.multiStackView
+  if multiStackView then
+    multiStackView:deinit()
   end
 end
 
@@ -506,7 +517,7 @@ function ClientMatch:initializeTelegraphRelationships()
     local recipientIndex = tableUtils.indexOf(self.engine.stacks, recipientStack)
     for _, engineStack in ipairs(garbageSources) do
       local index = tableUtils.indexOf(self.engine.stacks, engineStack)
-      self.stacks[recipientIndex]:setGarbageSource(self.stacks[index])
+      self.stacks[recipientIndex]:addGarbageSource(self.stacks[index])
     end
   end
 end
@@ -538,11 +549,21 @@ function ClientMatch:playTimeLimitDepletingSfx()
 end
 
 local function inDanger(stack)
-  return stack.danger_music
+  return stack.danger_music and stack.isAudible
 end
+
+-- Returns if a stack that is still in is close to topping out
+---@param stack ClientStack
+---@return boolean
+local function isStillInDanger(stack)
+  return inDanger(stack) and not stack:game_ended()
+end
+
 function ClientMatch:updateDangerMusic()
   local dangerMusic
-  if self.panicTickStartTime == nil then
+  if self.multiStackView then
+    dangerMusic = tableUtils.trueForAny(self.stacks, isStillInDanger)
+  elseif self.panicTickStartTime == nil then
     dangerMusic = tableUtils.trueForAny(self.stacks, inDanger)
   else
     if self.engine.clock < self.panicTickStartTime then
@@ -589,13 +610,12 @@ function ClientMatch:drawMatchLabel(drawable, themePositionOffset, scale)
   GraphicsUtil.draw(drawable, x, y, 0, scale, scale)
 end
 
--- Returns the time as the match shows it
+-- Returns the time as the match shows it, that of whoever played longest, since a stack's time stops when it is out
 ---@return string text of the time played, or left in a match with a time limit
 function ClientMatch:getTimeText()
   local frames = 0
-  local stack = self.stacks[1]
-  if stack ~= nil and stack.engine.stopWatch ~= nil and tonumber(stack.engine.stopWatch) ~= nil then
-    frames = stack.engine.stopWatch
+  for _, stack in ipairs(self.stacks) do
+    frames = math.max(frames, stack.engine.stopWatch)
   end
 
   if self.engine.timeLimit then
@@ -645,7 +665,7 @@ function ClientMatch:renderAttacksAndEffects()
 end
 
 function ClientMatch:render()
-  if config.show_fps and #self.stacks > 1 then
+  if config.show_fps and #self.stacks == 2 then
     local drawY = 23
     for i = 1, #self.stacks do
       local stack = self.stacks[i]
@@ -692,7 +712,14 @@ function ClientMatch:render()
     end
   end
 
-  if not self.isPaused or self.renderDuringPause then
+  if self.isPaused and not self.renderDuringPause then
+    return
+  end
+
+  local multiStackView = self.multiStackView
+  if multiStackView then
+    multiStackView:render()
+  else
     for _, stack in ipairs(self.stacks) do
       -- don't render stacks that only have an attack engine
       if stack.player or stack.engine.healthEngine then
@@ -755,6 +782,20 @@ function ClientMatch:getWinningTeam()
   if #winners > 0 then
     return winners
   end
+end
+
+-- Shows friends of the local player which match of several players they play or watch
+---@param modeLabel string
+function ClientMatch:showRichPresence(modeLabel)
+  local activity = "Spectating"
+  if self:hasLocalPlayer() then
+    activity = "Playing"
+  end
+  local playersText = #self.players .. " players"
+  if #self.players == 2 then
+    playersText = self.players[1].name .. " vs " .. self.players[2].name
+  end
+  GAME.rich_presence:setPresence(activity .. " a " .. modeLabel .. " match", playersText, true)
 end
 
 -- Plays the win sound of a random player of the winning team, or nothing if no team won

@@ -301,18 +301,22 @@ local defaulted_images = {
   fade = true
 } -- those images will be defaulted if missing
 
+-- Returns if a stack of the running match has the character
+---@param character Character
+---@return boolean
+local function isCharacterPlayedInMatch(character)
+  local battleRoom = GAME.battleRoom
+  local match = battleRoom and battleRoom.match
+  return match ~= nil and tableUtils.trueForAny(match.stacks, function(stack) return stack.character == character end)
+end
+
 -- for reloading the graphics if the window was resized
 function characters_reload_graphics()
   if visibleCharacters then
     local characterIds = shallowcpy(visibleCharacters)
     for i = 1, #characterIds do
-      local character = characterIds[i]
-      local fullLoad = false
-      local battleRoom = GAME.battleRoom
-      if character == config.character or battleRoom and battleRoom.match and ((battleRoom.match.stacks[1] and character == battleRoom.match.stacks[1].character) or (battleRoom.match.stacks[2] and character == battleRoom.match.stacks[2].character)) then
-        fullLoad = true
-      end
-      characters[character]:graphics_init(fullLoad, false)
+      local character = characters[characterIds[i]]
+      character:graphics_init(character.id == config.character or isCharacterPlayedInMatch(character), false)
     end
     require("client.src.mods.CharacterLoader").loadBundleIcons()
   end
