@@ -2,6 +2,7 @@ local GameBaseScene = require("client.src.scenes.GameBaseScene")
 local class = require("common.lib.class")
 local consts = require("common.engine.consts")
 local GraphicsUtil = require("client.src.graphics.graphics_util")
+local Multibar = require("client.src.graphics.Multibar")
 local StackLayout = require("client.src.graphics.StackLayout")
 local ui = require("client.src.ui")
 local system = require("client.src.system")
@@ -44,20 +45,6 @@ function PortraitGameScene:customLoad()
   self.match:connectSignal("pauseChanged", self, PortraitGameScene.onPauseChanged)
 end
 
-function PortraitGameScene:drawBar(stack, image, quad, themePositionOffset, height, yOffset, rotate, scale)
-  local imageWidth, imageHeight = image:getDimensions()
-  local barYScale = height / imageHeight
-  local quadY = 0
-  if barYScale < 1 then
-    barYScale = 1
-    quadY = imageHeight - height
-  end
-  local x = (stack.frameOriginX + stack.panelOriginXOffset + themePositionOffset[1] / 3) * stack.gfxScale
-  local y = (stack.panelOriginY + themePositionOffset[2] / 3) * stack.gfxScale
-  quad:setViewport(0, quadY, imageWidth, imageHeight - quadY)
-  GraphicsUtil.drawQuad(image, quad, x, y - height - yOffset, rotate, scale * stack.gfxScale / 3, scale * barYScale, 0, 0, 1)
-end
-
 -- Hides the name and health with the match, which isn't drawn while paused.
 ---@param match ClientMatch
 function PortraitGameScene:onPauseChanged(match)
@@ -75,75 +62,23 @@ end
 -- so just force absolute multibar with a somewhat fixed draw
 ---@param stack PlayerStack
 function PortraitGameScene:drawMultibar(stack)
-  local stop_time = stack.engine.stop_time
-  local shake_time = stack.engine.shake_time
+  local theme = themes[config.theme]
+  local frameScale = theme.healthbar_frame_Scale * (stack.gfxScale / 3)
+  local originX = stack.frameOriginX + stack.panelOriginXOffset
+  local frameX = math.floor((originX + theme.healthbar_frame_Pos[1] / 3) * stack.gfxScale)
+  GraphicsUtil.draw(stack.assets.multibar.frameAbsolute, frameX, stack.frameOriginY * stack.gfxScale, 0, frameScale, frameScale)
 
-  framePos = framePos or themes[config.theme].healthbar_frame_Pos
-  barPos = barPos or themes[config.theme].multibar_Pos
-  overtimePos = overtimePos or themes[config.theme].multibar_LeftoverTime_Pos
-
-  local scale = themes[config.theme].healthbar_frame_Scale * (stack.gfxScale / 3)
-
-  GraphicsUtil.draw(stack.assets.multibar.frameAbsolute,
-                    math.floor((stack.frameOriginX + stack.panelOriginXOffset + framePos[1] / 3) * stack.gfxScale),
-                    stack.frameOriginY * stack.gfxScale,
-                    0,
-                    scale,
-                    scale)
-
-  local multiBarFrameCount = stack.multiBarFrameCount
-  local multiBarMaxHeight = 589 * (stack.gfxScale / 3) * themes[config.theme].multibar_Scale
-  local bottomOffset = 0
-
-  scale = themes[config.theme].multibar_Scale
-  local healthHeight = (stack.engine.health / multiBarFrameCount) * multiBarMaxHeight
-  self:drawBar(stack, stack.assets.multibar.health, stack.healthQuad, barPos, healthHeight, 0, 0, scale)
-
-  bottomOffset = healthHeight
-
-  local stopHeight = 0
-  local preStopHeight = 0
-
-  if shake_time > 0 and shake_time > (stop_time + stack.engine.pre_stop_time) then
-    -- shake is only drawn if it is greater than prestop + stop
-    -- shake is always guaranteed to fit
-    local shakeHeight = (shake_time / multiBarFrameCount) * multiBarMaxHeight
-    self:drawBar(stack, stack.assets.multibar.shake, stack.multi_shakeQuad, barPos, shakeHeight, bottomOffset, 0, scale)
-  else
-    -- stop/prestop are only drawn if greater than shake
-    if stop_time > 0 then
-      stopHeight = math.min(stop_time, multiBarFrameCount - stack.engine.health) / multiBarFrameCount * multiBarMaxHeight
-      self:drawBar(stack, stack.assets.multibar.stop, stack.multi_stopQuad, barPos, stopHeight, bottomOffset, 0, scale)
-
-      bottomOffset = bottomOffset + stopHeight
-    end
-    if stack.engine.pre_stop_time and stack.engine.pre_stop_time > 0 then
-      local totalInvincibility = stack.engine.health + stack.engine.stop_time + stack.engine.pre_stop_time
-      local remainingSeconds = 0
-      if totalInvincibility > multiBarFrameCount then
-        -- total invincibility exceeds what the multibar can display -> fill only the remaining space with prestop
-        preStopHeight = (1 - (stack.engine.health + stop_time) / multiBarFrameCount) * multiBarMaxHeight
-        remainingSeconds = (totalInvincibility - multiBarFrameCount) / 60
-      else
-        preStopHeight = stack.engine.pre_stop_time / multiBarFrameCount * multiBarMaxHeight
-      end
-
-      self:drawBar(stack, stack.assets.multibar.preStop, stack.multi_prestopQuad, barPos, preStopHeight, bottomOffset, 0, scale)
-
-      if remainingSeconds > 0 then
-        local formattedSeconds = string.format("%." .. themes[config.theme].multibar_LeftoverTime_Decimals .. "f", remainingSeconds)
-        local x = math.floor((stack.frameOriginX + stack.panelOriginXOffset + overtimePos[1] / 3) * stack.gfxScale)
-        local y = stack.panelOriginY * stack.gfxScale
-
-        local limit = GAME.globalCanvas:getWidth() - x
-        local alignment = "right"
-        limit = x - GraphicsUtil.getGlobalFont():getWidth(formattedSeconds) / 2
-        x = 0
-        local fontDelta = 20 - GraphicsUtil.fontSize
-
-        GraphicsUtil.printf(formattedSeconds, x, y, limit, alignment, nil, nil, fontDelta)
-      end
-    end
+  local engine = stack.engine
+  local barX = (originX + theme.multibar_Pos[1] / 3) * stack.gfxScale
+  local barY = (stack.panelOriginY + theme.multibar_Pos[2] / 3) * stack.gfxScale
+  local scale = theme.multibar_Scale
+  local leftoverSeconds = Multibar.drawForStack(stack, barX, barY, scale * stack.gfxScale / 3, scale, 1,
+    engine.stop_time, engine.shake_time, engine.pre_stop_time)
+  if leftoverSeconds > 0 then
+    local text = string.format("%." .. theme.multibar_LeftoverTime_Decimals .. "f", leftoverSeconds)
+    local right = math.floor((originX + theme.multibar_LeftoverTime_Pos[1] / 3) * stack.gfxScale)
+    local limit = right - GraphicsUtil.getGlobalFont():getWidth(text) / 2
+    GraphicsUtil.printf(text, 0, stack.panelOriginY * stack.gfxScale, limit, "right", nil, nil, 20 - GraphicsUtil.fontSize)
   end
 end
 

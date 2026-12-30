@@ -162,7 +162,7 @@ function ChallengeModePlayerStack:getMaxHealth()
   return self.engine.healthEngine.maxSecondsToppedOutToLose
 end
 
--- Draws the multibar with only health on it, as a stack without panels has neither stop nor shake time
+-- Draws an empty multibar, as a stack without panels has neither stop nor shake time
 function ChallengeModePlayerStack:drawMultibarFromLabelOrigin()
   if self.engine.healthEngine then
     self:drawAbsoluteMultibar(0, 0, 0)

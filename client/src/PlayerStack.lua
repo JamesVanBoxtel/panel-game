@@ -1042,7 +1042,7 @@ function PlayerStack:getMaxHealth()
   return self.engine.levelData.maxHealth
 end
 
--- Draw the stop time and healthbars
+-- Draw the stop time and shake time
 function PlayerStack:drawMultibarFromLabelOrigin()
   local engine = self.engine
   local stop_time = engine.stop_time
@@ -1059,12 +1059,6 @@ end
 function PlayerStack:drawRelativeMultibar(stop_time, shake_time)
   local engine = self.engine
   self:drawLabel(self.assets.multibar.frameRelative, self.theme.healthbar_frame_Pos, self.theme.healthbar_frame_Scale)
-
-  local healthbar = engine.health * (self.assets.multibar.health:getHeight() / engine.levelData.maxHealth)
-  self.healthQuad:setViewport(0, self.assets.multibar.health:getHeight() - healthbar, self.assets.multibar.health:getWidth(), healthbar)
-  local x = self:elementOriginXWithOffset(self.theme.healthbar_Pos, false) / self.gfxScale
-  local y = self:elementOriginYWithOffset(self.theme.healthbar_Pos, false) + (self.assets.multibar.health:getHeight() - healthbar) / self.gfxScale
-  drawQuadGfxScaled(self, self.assets.multibar.health, self.healthQuad, x, y, self.theme.healthbar_Rotate, self.theme.healthbar_Scale, self.theme.healthbar_Scale, 0, 0, self.multiplication)
 
   if engine.pre_stop_time == 0 or self.maxPrestop == nil then
     self.maxPrestop = 0
@@ -1094,8 +1088,8 @@ function PlayerStack:drawRelativeMultibar(stop_time, shake_time)
   self.multi_stopQuad:setViewport(0, self.assets.multibar.stop:getHeight() - multi_stop_bar, self.assets.multibar.stop:getWidth(), multi_stop_bar)
   self.multi_prestopQuad:setViewport(0, self.assets.multibar.preStop:getHeight() - multi_prestop_bar, self.assets.multibar.preStop:getWidth(), multi_prestop_bar)
 
-  x = self:elementOriginXWithOffset(self.theme.multibar_Pos, false)
-  y = self:elementOriginYWithOffset(self.theme.multibar_Pos, false)
+  local x = self:elementOriginXWithOffset(self.theme.multibar_Pos, false)
+  local y = self:elementOriginYWithOffset(self.theme.multibar_Pos, false)
   if self.assets.multibar.shake then
     GraphicsUtil.drawQuad(self.assets.multibar.shake, self.multi_shakeQuad, x, y + self.assets.multibar.shake:getHeight() - multi_shake_bar, 0, self.theme.multibar_Scale, self.theme.multibar_Scale, 0, 0, self.multiplication)
   end
@@ -1502,12 +1496,9 @@ end
 
 -- calculates at how many frames the stack's multibar tops out
 function PlayerStack:calculateMultibarFrameCount()
-  -- the multibar needs a realistic height that can encompass the sum of health and a realistic maximum stop time
-  local maxStop = 0
-
   -- for a realistic max stop, let's only compare obtainable stop while topped out - while not topped out, stop doesn't matter after all
   -- x5 chain while topped out (bonus stop from extra chain links is capped at x5)
-  maxStop = math.max(maxStop, self.engine:calculateStopTime(3, true, true, 5))
+  local maxStop = self.engine:calculateStopTime(3, true, true, 5)
 
   -- while topped out, stop from combos is capped at 10 combo
   maxStop = math.max(maxStop, self.engine:calculateStopTime(10, true, false))
@@ -1522,9 +1513,7 @@ function PlayerStack:calculateMultibarFrameCount()
     end
   end
 
-  local minFrameCount = maxStop + self.engine.levelData.maxHealth
-
-  return math.max(240, minFrameCount)
+  return math.max(240, maxStop)
 end
 
 function PlayerStack:updateDangerMusic()

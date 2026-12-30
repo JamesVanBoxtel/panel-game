@@ -127,9 +127,6 @@ function Theme:configurableKeys()
   result["spectators_Pos"] = "table"
   result["healthbar_frame_Pos"] = "table"
   result["healthbar_frame_Scale"] = "number"
-  result["healthbar_Pos"] = "table"
-  result["healthbar_Scale"] = "number"
-  result["healthbar_Rotate"] = "number"
   result["multibar_Pos"] = "table"
   result["multibar_Scale"] = "number"
   result["multibar_is_absolute"] = "boolean"
@@ -185,9 +182,6 @@ function Theme:loadVersion1DefaultValues()
   self.spectators_Pos = {547, 460}
   self.healthbar_frame_Pos = {-17, -4}
   self.healthbar_frame_Scale = 3
-  self.healthbar_Pos = {-13, 148} -- the position of the healthbar
-  self.healthbar_Scale = 1 -- the scale size of the healthbar
-  self.healthbar_Rotate = 0
   self.multibar_Pos = {-13, 96}
   self.multibar_Scale = 1
   self.multibar_is_absolute = false
@@ -260,9 +254,6 @@ function Theme:loadVersion3DefaultValues()
     self.gameover_text_Pos = {640, 60}
     self.healthbar_frame_Pos = {-51, -12}
     self.healthbar_frame_Scale = 1
-    self.healthbar_Pos = {-39, 68}
-    self.healthbar_Scale = 0.33
-    self.healthbar_Rotate = 0
     self.multibar_Pos = {-12, 589} -- edit to {-39, 288} for relative multibar
     self.multibar_Scale = 1
     self.multibar_LeftoverTime_Pos = {-19, 5}
@@ -808,8 +799,6 @@ function Theme:loadMultibar()
     self.images.healthbarFrames.relative[i]  = self:load_theme_img("healthbar_frame_" .. i .. "P")
     self.images.healthbarFrames.absolute[i] = self:load_theme_img("healthbar_frame_" .. i .. "P_absolute")
   end
-
-  self.images.IMG_healthbar = self:load_theme_img("healthbar")
 
   self.images.IMG_multibar_prestop_bar = self:load_theme_img("multibar_prestop_bar")
   self.images.IMG_multibar_stop_bar = self:load_theme_img("multibar_stop_bar")
@@ -1621,7 +1610,6 @@ function Theme:getMultibar(index)
   local multibar = {
     frameAbsolute = self:getHealthBarFrameAbsolute(index),
     frameRelative = self:getHealthBarFrameRelative(index),
-    health = self.images.IMG_healthbar,
     preStop = self.images.IMG_multibar_prestop_bar,
     stop = self.images.IMG_multibar_stop_bar,
     shake = self.images.IMG_multibar_shake_bar,

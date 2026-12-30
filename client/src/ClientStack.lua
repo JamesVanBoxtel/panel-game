@@ -3,6 +3,7 @@ local consts = require("common.engine.consts")
 local ReplayV3 = require("common.data.ReplayV3")
 local Signal = require("common.lib.signal")
 local GraphicsUtil = require("client.src.graphics.graphics_util")
+local Multibar = require("client.src.graphics.Multibar")
 local StackLayout = require("client.src.graphics.StackLayout")
 local ModController = require("client.src.mods.ModController")
 
@@ -32,7 +33,6 @@ end
 ---@field engine BaseStack the engine actually running the physics
 ---@field multiBarFrameCount integer at how many frames the BaseStack's multibar tops out
 ---@field player MatchParticipant
----@field healthQuad love.Quad
 ---@field multi_prestopQuad love.Quad
 ---@field multi_stopQuad love.Quad
 ---@field multi_shakeQuad love.Quad
@@ -185,20 +185,6 @@ function ClientStack:drawLabel(drawable, themePositionOffset, scale, cameFromLeg
   local y = self:elementOriginYWithOffset(themePositionOffset, cameFromLegacyScoreOffset, legacyOffsetIsAlreadyScaled)
 
   GraphicsUtil.draw(drawable, x, y, 0, scale, scale)
-end
-
-function ClientStack:drawBar(image, quad, themePositionOffset, height, yOffset, rotate, scale)
-  local imageWidth, imageHeight = image:getDimensions()
-  local barYScale = height / imageHeight
-  local quadY = 0
-  if barYScale < 1 then
-    barYScale = 1
-    quadY = imageHeight - height
-  end
-  local x = self:elementOriginXWithOffset(themePositionOffset, false)
-  local y = self:elementOriginYWithOffset(themePositionOffset, false)
-  quad:setViewport(0, quadY, imageWidth, imageHeight - quadY)
-  GraphicsUtil.drawQuad(image, quad, x, y - height - yOffset, rotate, scale, scale * barYScale, 0, 0, self.mirror_x)
 end
 
 function ClientStack:drawNumber(number, themePositionOffset, scale, cameFromLegacyScoreOffset)
@@ -409,55 +395,15 @@ end
 ---@param shake_time integer in frames
 ---@param pre_stop_time integer in frames
 function ClientStack:drawAbsoluteMultibar(stop_time, shake_time, pre_stop_time)
-  local framePos = themes[config.theme].healthbar_frame_Pos
-  local barPos = themes[config.theme].multibar_Pos
-  local overtimePos = themes[config.theme].multibar_LeftoverTime_Pos
+  local theme = themes[config.theme]
+  self:drawLabel(self.assets.multibar.frameAbsolute, theme.healthbar_frame_Pos, theme.healthbar_frame_Scale * (self.gfxScale / 3))
 
-  self:drawLabel(self.assets.multibar.frameAbsolute, framePos, themes[config.theme].healthbar_frame_Scale * (self.gfxScale / 3))
-
-  local multiBarFrameCount = self.multiBarFrameCount
-  local multiBarMaxHeight = 589 * (self.gfxScale / 3) * themes[config.theme].multibar_Scale
-  local bottomOffset = 0
-
-  local healthHeight = (self.engine.health / multiBarFrameCount) * multiBarMaxHeight
-  healthHeight = math.min(healthHeight, multiBarMaxHeight)
-  self:drawBar(self.assets.multibar.health, self.healthQuad, barPos, healthHeight, 0, 0, themes[config.theme].multibar_Scale)
-
-  bottomOffset = healthHeight
-
-  local stopHeight = 0
-  local preStopHeight = 0
-
-  if shake_time > 0 and shake_time > (stop_time + pre_stop_time) then
-    -- shake is only drawn if it is greater than prestop + stop
-    -- shake is always guaranteed to fit
-    local shakeHeight = (shake_time / multiBarFrameCount) * multiBarMaxHeight
-    self:drawBar(self.assets.multibar.shake, self.multi_shakeQuad, barPos, shakeHeight, bottomOffset, 0, themes[config.theme].multibar_Scale)
-  else
-    if stop_time > 0 then
-      stopHeight = math.min(stop_time, multiBarFrameCount - self.engine.health) / multiBarFrameCount * multiBarMaxHeight
-      self:drawBar(self.assets.multibar.stop, self.multi_stopQuad, barPos, stopHeight, bottomOffset, 0, themes[config.theme].multibar_Scale)
-
-      bottomOffset = bottomOffset + stopHeight
-    end
-
-    local totalInvincibility = self.engine.health + stop_time + pre_stop_time
-    local remainingSeconds = 0
-    if totalInvincibility > multiBarFrameCount then
-      -- total invincibility exceeds what the multibar can display -> fill only the remaining space with prestop
-      preStopHeight = (1 - (self.engine.health + stop_time) / multiBarFrameCount) * multiBarMaxHeight
-      remainingSeconds = (totalInvincibility - multiBarFrameCount) / 60
-    else
-      preStopHeight = pre_stop_time / multiBarFrameCount * multiBarMaxHeight
-    end
-
-    if pre_stop_time and pre_stop_time > 0 then
-      self:drawBar(self.assets.multibar.preStop, self.multi_prestopQuad, barPos, preStopHeight, bottomOffset, 0, themes[config.theme].multibar_Scale)
-    end
-
-    if remainingSeconds > 0 then
-      self:drawString(string.format("%." .. themes[config.theme].multibar_LeftoverTime_Decimals .. "f", remainingSeconds), overtimePos, false, 20)
-    end
+  local x = self:elementOriginXWithOffset(theme.multibar_Pos, false)
+  local y = self:elementOriginYWithOffset(theme.multibar_Pos, false)
+  local scale = theme.multibar_Scale
+  local leftoverSeconds = Multibar.drawForStack(self, x, y, scale, scale, self.mirror_x, stop_time, shake_time, pre_stop_time)
+  if leftoverSeconds > 0 then
+    self:drawString(string.format("%." .. theme.multibar_LeftoverTime_Decimals .. "f", leftoverSeconds), theme.multibar_LeftoverTime_Pos, false, 20)
   end
 end
 
@@ -520,9 +466,7 @@ end
 function ClientStack:assignAssets(assetPack)
   self.assets = assetPack
 
-  local width, height = self.assets.multibar.health:getDimensions()
-  self.healthQuad = GraphicsUtil:newRecycledQuad(0, 0, width, height, width, height)
-  width, height = self.assets.multibar.preStop:getDimensions()
+  local width, height = self.assets.multibar.preStop:getDimensions()
   self.multi_prestopQuad = GraphicsUtil:newRecycledQuad(0, 0, width, height, width, height)
   width, height = self.assets.multibar.stop:getDimensions()
   self.multi_stopQuad = GraphicsUtil:newRecycledQuad(0, 0, width, height, width, height)
@@ -546,7 +490,6 @@ end
 
 function ClientStack:deinit()
   ModController:releaseModsFor(self)
-  GraphicsUtil:releaseQuad(self.healthQuad)
   GraphicsUtil:releaseQuad(self.multi_prestopQuad)
   GraphicsUtil:releaseQuad(self.multi_stopQuad)
   GraphicsUtil:releaseQuad(self.multi_shakeQuad)
