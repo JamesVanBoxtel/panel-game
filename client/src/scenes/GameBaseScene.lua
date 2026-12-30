@@ -454,14 +454,11 @@ function GameBaseScene:setupGameOver()
     SoundController:fadeOutActiveTrack(3)
   end
 
-  local winners = self.match:getWinners()
   if self.text == nil then
     if #self.match.players == 1 then
       self.text = loc("pl_gameover")
-    elseif #winners == 1 then
-      self.text = loc("ss_p_wins", winners[1].name)
     else
-      self.text = loc("ss_draw")
+      self.text = self.match:getResultText()
     end
   end
   

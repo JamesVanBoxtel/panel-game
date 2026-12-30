@@ -99,15 +99,8 @@ function PortraitGameScene:draw()
   end
 
   if self.match.ended then
-    local winners = self.match:getWinners()
     local pos = themes[config.theme].gameover_text_Pos
-    local message
-    if #winners == 1 then
-      message = loc("ss_p_wins", winners[1].name)
-    else
-      message = loc("ss_draw")
-    end
-    GraphicsUtil.printf(message, 0, pos[2], (GAME:getCanvasSize()), "center")
+    GraphicsUtil.printf(self.match:getResultText(), 0, pos[2], (GAME:getCanvasSize()), "center")
   end
 
   self.uiRoot:draw()

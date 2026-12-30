@@ -83,6 +83,7 @@ function(self, players, ranked)
 end)
 
 local countdownEnd = consts.COUNTDOWN_START + consts.COUNTDOWN_LENGTH
+local MAX_NAMED_WINNERS = 4
 
 ---@param players MatchParticipant[]
 ---@param stackSettings table<MatchParticipant, StackSettings>
@@ -804,6 +805,27 @@ function ClientMatch:playWinSfx()
   if winningTeam then
     self:getStackOfPlayer(tableUtils.getRandomElement(winningTeam)).character:playWinSfx()
   end
+end
+
+-- Returns who won as the text shown after a match of several players, naming at most MAX_NAMED_WINNERS of a team.
+---@return string
+function ClientMatch:getResultText()
+  local winningTeam = self:getWinningTeam()
+  if not winningTeam then
+    return loc("ss_draw")
+  elseif #winningTeam == 1 then
+    return loc("ss_p_wins", winningTeam[1].name)
+  end
+
+  local names = {}
+  for i = 1, math.min(#winningTeam, MAX_NAMED_WINNERS) do
+    names[i] = winningTeam[i].name
+  end
+  local text = table.concat(names, " & ")
+  if #winningTeam > MAX_NAMED_WINNERS then
+    text = text .. " +" .. #winningTeam - MAX_NAMED_WINNERS
+  end
+  return loc("ss_team_wins", text)
 end
 
 return ClientMatch
