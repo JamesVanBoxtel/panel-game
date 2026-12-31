@@ -68,6 +68,8 @@ local ui = {
   LeagueRatingPicture = import("./LeagueRatingPicture"),
   ---@source LevelSlider.lua
   LevelSlider = import("./LevelSlider"),
+  ---@source MatchResultsTable.lua
+  MatchResultsTable = import("./MatchResultsTable"),
   ---@source Menu.lua
   Menu = import("./Menu"),
   ---@source MenuButtonGroup.lua

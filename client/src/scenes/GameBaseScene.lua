@@ -35,7 +35,7 @@ local SECONDS_BEFORE_BACK_LEAVES = 2
 ---@field text string?
 ---@field pauseState table
 ---@field minDisplayTime number
----@field maxDisplayTime number
+---@field maxDisplayTime number the most seconds the game over screen is shown for, -1 for no limit
 ---@field gameOverStartTime number?
 ---@field holdToContinue boolean if the game over screen requires holding a button instead of pressing it
 ---@field fadeOutMusicOnGameOver boolean
@@ -63,7 +63,7 @@ local GameBaseScene = class(
     }
 
     self.minDisplayTime = 1 -- the minimum amount of seconds the game over screen will be displayed for
-    self.maxDisplayTime = -1 -- the maximum amount of seconds the game over screen will be displayed for, -1 means no max time
+    self.maxDisplayTime = sceneParams.maxDisplayTime or -1
     self.gameOverStartTime = nil -- timestamp for when game over screen was first displayed
     self.holdToContinue = false
     self.fadeOutMusicOnGameOver = true
@@ -446,7 +446,6 @@ end
 function GameBaseScene:setupGameOver()
   self.gameOverStartTime = love.timer.getTime()
   self.minDisplayTime = 1 -- the minimum amount of seconds the game over screen will be displayed for
-  self.maxDisplayTime = -1
   -- with multiple local players, one player mashing buttons could skip the screen before the other saw their stats
   self.holdToContinue = tableUtils.count(self.match.players, function(p) return p.isLocal and p.human end) >= 2
 
@@ -474,7 +473,9 @@ function GameBaseScene:runGameOver()
   local keyPressed = self:readyToProceedToNextScene()
 
   if ((displayTime >= self.maxDisplayTime and self.maxDisplayTime ~= -1) or (displayTime >= self.minDisplayTime and keyPressed)) then
-    self:playValidationSfx()
+    if keyPressed then
+      self:playValidationSfx()
+    end
     -- the button used to leave is likely still held, so the next scene should not act on it until it is released
     input:ignoreHeldKeysUntilReleased()
     collectgarbage("collect")

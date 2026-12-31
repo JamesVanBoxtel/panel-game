@@ -3,6 +3,9 @@ local tableUtils = require("common.lib.tableUtils")
 local FreeForAllRoomScene = require("client.src.scenes.FreeForAllRoomScene")
 local Player = require("client.src.Player")
 local HandicapCard = require("client.src.ui.HandicapCard")
+local MatchResults = require("client.src.MatchResults")
+
+local SECONDS_ENDED_MATCH_IS_SHOWN = 3
 
 -- Shows who is in a room between matches the server starts by itself, one after the other. Who joined since the last one started
 -- watches until the next.
@@ -23,6 +26,7 @@ function(self, room)
   self.isMatchRunning = false
   self.isHandicapDue = true
   self.scene = FreeForAllRoomScene({battleRoom = room, countdown = self})
+  room.sceneParameters = {maxDisplayTime = SECONDS_ENDED_MATCH_IS_SHOWN}
 end)
 
 ---@class FreeForAllRoomUpdate
@@ -128,10 +132,15 @@ function ClientMatchCountdown:onMatchCreated(match)
   self.shownMatch = match
 end
 
--- Gives a local player who picked a random character or stage another one for the next match
+-- Keeps the results for the room's scene, and gives a local player who picked a random character or stage another one for the
+-- next match
 ---@param match ClientMatch
 function ClientMatchCountdown:onMatchEnded(match)
-  if match:hasLocalPlayer() and not match.engine.aborted then
+  if match.engine.aborted then
+    return
+  end
+  self.scene:setResults(MatchResults.getRankedByGarbageSent(match))
+  if match:hasLocalPlayer() then
     GAME.localPlayer:onMatchEnded(match)
     GAME.netClient:sendFreeForAllSettings()
   end

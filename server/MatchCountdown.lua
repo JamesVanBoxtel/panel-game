@@ -25,7 +25,7 @@ end)
 
 MatchCountdown.roomState = "waiting"
 MatchCountdown.SECONDS_BEFORE_FIRST_MATCH = 15
-MatchCountdown.SECONDS_BETWEEN_MATCHES = 5
+MatchCountdown.SECONDS_BETWEEN_MATCHES = 15
 
 -- Starts or stops the countdown if there are enough or too few players now, and tells everyone who is in the room
 ---@param room Room

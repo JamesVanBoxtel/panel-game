@@ -199,7 +199,7 @@ local function testMatchesFollowEachOther()
     end
     assert(match.ended, "the match isn't over although Alice gave up")
     assertEqual(assert(match:getWinningTeam())[1], match.stacks[1].player, "The winner")
-    advance(test, 5)
+    advance(test, 0.1)
     assertEqual(test.room.players[1]:getWinCountForDisplay(), 1, "Bob's wins")
 
     join(test, test.alice)
@@ -265,6 +265,43 @@ local function testTheMatchKnowsEveryonesHandicap()
     assertEqual(handicapInReplay.healthMultiplier, 1.5, "Alice's health in the client's replay")
   end)
   logger.trace("passed test testTheMatchKnowsEveryonesHandicap")
+end
+
+-- Alice gives up and joins again, so another match follows 15 seconds later. Until then the room shows the results.
+local function testTheResultsAreShownBetweenMatches()
+  runInRoom(function(test)
+    join(test, test.bob)
+    join(test, test.alice)
+    advance(test, 15.1)
+    sendAlicesLoaded(test)
+    local match = assert(test.room.match)
+    local scene = test.countdown.scene
+    assertEqual(scene.page, scene.playersPage, "The page shown before any match ended")
+    leave(test, test.alice)
+    join(test, test.alice)
+    for _ = 1, 30 do
+      match:run()
+      advance(test, 1 / 60)
+    end
+    assert(match.ended, "the match isn't over although Alice gave up")
+    advance(test, 0.1)
+
+    assertEqual(scene.page, scene.resultsPage, "The page shown between the matches")
+    local resultsTable = assert(scene.resultsTable)
+    assertEqual(resultsTable.title, scene:getStatus(), "The title of the results")
+    local results = resultsTable.results
+    assertEqual(#results, 2, "Players in the results")
+    assertEqual(results[1].name, "Bob", "The first, as both sent nothing and Bob won")
+    assertEqual(results[1].isOwn, true, "Bob's result is this client's")
+    assertEqual(results[1].place, 1, "Bob's place")
+    assertEqual(results[2].place, 2, "Alice's place")
+
+    advance(test, 14)
+    assertEqual(test.room.match, nil, "The match after 14 seconds")
+    advance(test, 1.1)
+    assert(test.room.match, "the next match didn't load after 15 seconds")
+  end)
+  logger.trace("passed test testTheResultsAreShownBetweenMatches")
 end
 
 -- Bob's inputs reach the server last, so his match is decided by a bundle and not by a frame it runs
@@ -425,6 +462,7 @@ testTheRoomShowsWhoIsInItAndWhatItWaitsFor()
 testMatchesFollowEachOther()
 testTheHandicapIsShownOnJoiningAndAfterAMatch()
 testTheMatchKnowsEveryonesHandicap()
+testTheResultsAreShownBetweenMatches()
 testAMatchDecidedByTheLastBundleIsReported()
 testAPlayerWhoLeftWatchesTheirMatchAfterJoiningAgain()
 testAPlayerWhoLeftWhileLoadingOnlyWatches()

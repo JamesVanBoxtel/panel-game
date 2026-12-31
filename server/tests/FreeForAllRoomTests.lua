@@ -134,7 +134,7 @@ local function testALatePlayerVoidsAMatchOfTwo()
   assert(room.game == nil, "the match goes on without an opponent")
   assert(table.concat(room.win_counts, " ") == "0 0", "somebody won the voided match")
   local update = assert(findContent(ServerTesting.takeSentMessages(players[1]), "freeForAllRoomUpdate"))
-  assert(update.secondsUntilMatch == 5 and not update.isMatchRunning)
+  assert(update.secondsUntilMatch == 15 and not update.isMatchRunning)
 end
 
 local function testInputsReachEveryoneAndLeavingGivesUp()
@@ -223,7 +223,7 @@ local function testMatchEndsWithTheMostReportedResult()
   assert(persistedGame.replay.stacks[1].inputs == LEFT .. "1")
   assert(ServerTesting.countMatching(warnings, "results differ") == 1)
   local update = assert(findContent(ServerTesting.takeSentMessages(players[1]), "freeForAllRoomUpdate"))
-  assert(update.secondsUntilMatch == 5 and update.players[1].winCount == 1)
+  assert(update.secondsUntilMatch == 15 and update.players[1].winCount == 1)
 
   startMatch(server, room, players)
   local game = assert(room.game)
