@@ -11,6 +11,7 @@ local consts = require("common.engine.consts")
 require("common.lib.mathExtensions")
 
 local MOST_PANELS_IN_STACK = consts.STACK_WIDTH * consts.STACK_HEIGHT
+local LONGEST_MULTIPLIED_CHAIN = 60
 
 ---@class StopData
 ---@field formula STOP_FORMULA
@@ -260,6 +261,18 @@ local function isValidGarbageDamage(garbageDamage)
          and math.isWholeNumber(garbageDamage.metal)
 end
 
+-- Creates the widths of as few blocks as the panels fit in, as equal as possible with the smaller ones first
+---@param panelCount integer
+---@return integer[]
+local function createEvenWidths(panelCount)
+  local blockCount = math.ceil(panelCount / consts.STACK_WIDTH)
+  local widths = {}
+  for i = 1, blockCount do
+    widths[i] = math.floor((panelCount + i - 1) / blockCount)
+  end
+  return widths
+end
+
 -- Creates what attacks send unless the level data says otherwise
 ---@return GarbageSent
 function LevelData.createDefaultGarbageSent()
@@ -280,6 +293,30 @@ function LevelData.createDefaultGarbageSent()
   end
 
   return {combo = combo, chain = {1}, metal = metal}
+end
+
+-- Creates what attacks send that send some times the usual garbage, rounded for each attack. The rows of a chain add up to
+-- what the whole chain should send.
+---@param multiplier number at least 1
+---@return GarbageSent
+function LevelData.createMultipliedGarbageSent(multiplier)
+  local garbageSent = LevelData.createDefaultGarbageSent()
+  for i, widths in ipairs(garbageSent.combo) do
+    local panelCount = 0
+    for _, width in ipairs(widths) do
+      panelCount = panelCount + width
+    end
+    garbageSent.combo[i] = createEvenWidths(math.round(panelCount * multiplier))
+  end
+
+  for linkCount = 1, LONGEST_MULTIPLIED_CHAIN do
+    garbageSent.chain[linkCount] = math.round(linkCount * multiplier) - math.round((linkCount - 1) * multiplier)
+  end
+
+  for i, blockCount in ipairs(garbageSent.metal) do
+    garbageSent.metal[i] = math.round(blockCount * multiplier)
+  end
+  return garbageSent
 end
 
 -- Returns if a block of garbage can have the width

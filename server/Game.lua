@@ -13,6 +13,7 @@ local ServerMatchInputBroadcaster = require("server.ServerMatchInputBroadcaster"
 
 ---@class MatchResult
 ---@field places integer[] by player number
+---@field performances ReportedPerformance[] by player number
 ---@field gameOverClock integer? the frame the match was decided on, nil if it ran out of time
 
 -- What a client reports about a match, one of the optional fields each time
@@ -335,6 +336,42 @@ function Game:findMostReportedPlaces()
     end
   end
   return mostReported
+end
+
+-- Returns the value in the middle of what all clients but the player's own reported about the player. Their own can have run
+-- their stack past the end of the match.
+---@param playerNumber integer
+---@param key "framesSurvived" | "healthLeft" | "garbagePanelsSent"
+---@return integer? # nil if no other client reported
+function Game:findMedianReport(playerNumber, key)
+  local values = {}
+  for i, player in ipairs(self.players) do
+    local result = self.results[player]
+    if result and i ~= playerNumber then
+      values[#values + 1] = result.performances[playerNumber][key]
+    end
+  end
+  table.sort(values)
+  return values[math.ceil(#values / 2)]
+end
+
+-- Returns what every player did who played until their health ran out or the match was decided
+---@return table<privateUserId, PlayerPerformance> # leaves out who gave up or pressed nothing, all if the clients disagree on the places
+function Game:getPerformances()
+  local performances = {}
+  local places = self:findMostReportedPlaces() or {}
+  for i, player in ipairs(self.players) do
+    local healthLeft = self:findMedianReport(i, "healthLeft")
+    local isOutOrWon = places[i] == 1 or healthLeft == 0
+    if healthLeft and places[i] and isOutOrWon and self.inputBroadcaster:hasPlayerPressedAnything(i) then
+      performances[player.userId] = {
+        framesSurvived = self:findMedianReport(i, "framesSurvived"),
+        shareOfHealthLeft = healthLeft / self.replay.stacks[i].levelData.maxHealth,
+        garbagePanelsSent = self:findMedianReport(i, "garbagePanelsSent"),
+      }
+    end
+  end
+  return performances
 end
 
 -- Returns the team that finished first alone

@@ -26,6 +26,7 @@ local ChosenLevels = require("server.ChosenLevels")
 ---@class RoomLevels
 ---@field createLevelData fun(self: RoomLevels, player: ServerPlayer): LevelData
 ---@field getShownLevel fun(self: RoomLevels, player: ServerPlayer): integer
+---@field onMatchEnded fun(self: RoomLevels, game: ServerGame) called before the intermission hears that the match ended
 
 ---@class RoomSetup
 ---@field name string
@@ -381,6 +382,7 @@ function Room:endMatch(game)
   end
   logger.debug("*******************************\n")
 
+  self.levels:onMatchEnded(game)
   self.intermission:onMatchEnded(self, game)
 end
 

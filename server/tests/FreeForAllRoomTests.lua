@@ -98,7 +98,7 @@ local function testStartingHealthFallsEvenlyFromTheLowestToTheHighestLeague()
   local server, room = createServer()
   local players = joinPlayers(server, room, 1)
   local leaderboard = Leaderboard(GameModes.getPreset(GameModes.IDs.TWO_PLAYER_VS), MockPersistence)
-  local levels = LeagueHealthLevels(leaderboard)
+  local levels = LeagueHealthLevels(leaderboard, MockPersistence)
   local healthByRating = {[900] = 500, [1125] = 443, [1275] = 386, [1425] = 329, [1575] = 271, [1725] = 214, [1875] = 157, [2025] = 100}
   for rating, health in pairs(healthByRating) do
     leaderboard.players[players[1].userId] = {user_name = players[1].name, rating = rating, placement_done = true}
@@ -307,13 +307,75 @@ local function testAResultWithAMissingPlaceIsRefused()
   local server, room = createServer()
   local players = joinPlayers(server, room, 2)
   startMatch(server, room, players)
-  local message = json.encode(ClientProtocol.sendMatchResult(room.roomNumber, 1, {7, 1}, 5).messageText)
+  local message = json.encode(ClientProtocol.sendMatchResult(room.roomNumber, 1, {7, 1}, ServerTesting.createEqualPerformances(2, 5), 5).messageText)
   local messageWithoutFirstPlace = message:gsub("%[7,1%]", "[null,1]")
   ServerTesting.receiveEncodedMessage(players[1], messageWithoutFirstPlace)
   sendResult(room, players[2], {2, 1})
   advance(server, 0.1)
   assert(#room.players == 1, "the server closes the connection of who sends it")
   assert(room.game == nil and room.win_counts[1] == 1)
+end
+
+-- Plays a match of three in which the first player goes out early without attacking, the second in the middle and the third wins
+---@param server Server
+---@param room Room
+---@param players ServerPlayer[]
+---@param firstPlayersHealthLeft integer
+---@param firstPlayersInput string
+local function playUnevenMatch(server, room, players, firstPlayersHealthLeft, firstPlayersInput)
+  startMatch(server, room, players)
+  ServerTesting.receiveInput(players[1], firstPlayersInput)
+  ServerTesting.receiveInput(players[2], LEFT)
+  ServerTesting.receiveInput(players[3], LEFT)
+  advance(server, 0.1)
+  for i, player in ipairs(players) do
+    local performances = {
+      {framesSurvived = 1000, healthLeft = firstPlayersHealthLeft, garbagePanelsSent = 10},
+      {framesSurvived = 3000, healthLeft = 0, garbagePanelsSent = 300},
+      {framesSurvived = 3000, healthLeft = 150, garbagePanelsSent = 300},
+    }
+    performances[i] = {framesSurvived = 9000, healthLeft = 300, garbagePanelsSent = 9000}
+    sendResult(room, player, {3, 2, 1}, performances)
+  end
+  advance(server, 0.1)
+  assert(room.game == nil)
+end
+
+local function testAMatchChangesTheHandicapsOfTheNextOne()
+  local server, room = createServer()
+  local players = joinPlayers(server, room, 3)
+  playUnevenMatch(server, room, players, 0, LEFT)
+  ServerTesting.receiveMessage(players[1], ClientProtocol.leaveRoom().messageText)
+  server:update()
+  ServerTesting.receiveMessage(players[1], ClientProtocol.requestSpectate(players[1].name, room.roomNumber).messageText)
+  server:update()
+
+  startMatch(server, room, players)
+  local levelDataByName = {}
+  local game = assert(room.game)
+  for i, stack in ipairs(game.replay.stacks) do
+    levelDataByName[game.players[i].name] = stack.levelData
+  end
+  local first, second, third = levelDataByName[players[1].name], levelDataByName[players[2].name], levelDataByName[players[3].name]
+  assert(first.maxHealth == 420 and first.garbageSent, "who went out early without attacking has " .. first.maxHealth .. " health")
+  assert(second.maxHealth == 300 and not second.garbageSent, "who did as well as the average has " .. second.maxHealth .. " health")
+  assert(third.maxHealth == 214 and not third.garbageSent, "who won by far has " .. third.maxHealth .. " health")
+end
+
+local function testGivingUpGivesNoHandicap()
+  local server, room = createServer()
+  local players = joinPlayers(server, room, 3)
+  playUnevenMatch(server, room, players, 200, LEFT)
+  local levelData = room.levels:createLevelData(players[1])
+  assert(levelData.maxHealth == 300 and not levelData.garbageSent)
+end
+
+local function testPressingNothingGivesNoHandicap()
+  local server, room = createServer()
+  local players = joinPlayers(server, room, 3)
+  playUnevenMatch(server, room, players, 0, KeyDataEncoding.idle)
+  local levelData = room.levels:createLevelData(players[1])
+  assert(levelData.maxHealth == 300 and not levelData.garbageSent)
 end
 
 local function testAnErrorDropsOnlyTheMatch()
@@ -428,6 +490,9 @@ testMatchEndsWithoutTheResultOfAClientThatHangs()
 testMatchEndsWhenEveryoneLeft()
 testAnUnknownInputMethodIsPlayedAsAController()
 testAResultWithAMissingPlaceIsRefused()
+testAMatchChangesTheHandicapsOfTheNextOne()
+testGivingUpGivesNoHandicap()
+testPressingNothingGivesNoHandicap()
 testAnErrorDropsOnlyTheMatch()
 testAPlayerWhoLeftAndCameBackIsNotWaitedFor()
 testEveryoneTakesTurnsAtWatchingWhenThereAreTooMany()

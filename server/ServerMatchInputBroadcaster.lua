@@ -177,6 +177,19 @@ function ServerMatchInputBroadcaster:isPlayerStillIn(playerNumber)
   return self.isStillIn[playerNumber]
 end
 
+-- Returns if the player pressed anything during the match
+---@param playerNumber integer
+---@return boolean
+function ServerMatchInputBroadcaster:hasPlayerPressedAnything(playerNumber)
+  local idleInput = ENCODINGS_BY_INPUT_METHOD[self.inputMethods[playerNumber]].idle
+  for _, input in ipairs(self.sentInputs[playerNumber]) do
+    if input ~= idleInput and input ~= KeyDataEncoding.giveUp then
+      return true
+    end
+  end
+  return false
+end
+
 -- Returns how many players are still in
 ---@return integer # how many players haven't given up
 function ServerMatchInputBroadcaster:countPlayersStillIn()

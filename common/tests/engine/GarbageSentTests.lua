@@ -3,6 +3,7 @@ local LevelData = require("common.data.LevelData")
 local LevelPresets = require("common.data.LevelPresets")
 local Stack = require("common.engine.Stack")
 local StackReplayTestingUtils = require("common.tests.engine.StackReplayTestingUtils")
+local tableUtils = require("common.lib.tableUtils")
 require("common.engine.checkMatches")
 
 ---@param garbageSent GarbageSent?
@@ -143,3 +144,26 @@ local function testInvalidGarbageSentIsRefused()
 end
 
 testInvalidGarbageSentIsRefused()
+
+local function testMultipliedGarbageStartsAtTheUsualOne()
+  local usual, multiplied = LevelData.createDefaultGarbageSent(), LevelData.createMultipliedGarbageSent(1)
+  assert(tableUtils.deep_content_equal(usual.combo, multiplied.combo) and tableUtils.deep_content_equal(usual.metal, multiplied.metal))
+  assert(tableUtils.trueForAll(multiplied.chain, function(rowCount) return rowCount == 1 end))
+end
+
+testMultipliedGarbageStartsAtTheUsualOne()
+
+local function testMultipliedGarbageSendsMoreForEveryKindOfAttack()
+  local stack = createStack(LevelData.createMultipliedGarbageSent(1.5))
+  sendAttack(stack, 4, 0)
+  sendAttack(stack, 7, 0)
+  sendAttack(stack, 3, 4)
+  assertSent(stack, "5x1 4x1 5x1 6x1m 6x1m 6x1m")
+  for chainCounter = 2, 5 do
+    sendAttack(stack, 3, 0, chainCounter)
+  end
+  assertSent(stack, "5x1 4x1 5x1 6x1m 6x1m 6x1m 6x6")
+  assert(stack.outgoingGarbage:countPanelsPushed() == 5 + 9 + 18 + 36)
+end
+
+testMultipliedGarbageSendsMoreForEveryKindOfAttack()

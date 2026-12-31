@@ -237,6 +237,16 @@ function GarbageQueue:push(garbage)
   orderGarbage(self.stagedGarbage, self.treatMetalAsCombo)
 end
 
+-- Returns how many panels all garbage that was ever pushed to the queue has
+---@return integer
+function GarbageQueue:countPanelsPushed()
+  local panelCount = 0
+  for _, garbage in ipairs(self.history) do
+    panelCount = panelCount + garbage.width * garbage.height
+  end
+  return panelCount
+end
+
 -- accepts multiple pieces of garbage in an array <br>
 --   for regular chaining you're NOT supposed to use this function,
 --   use GarbageQueue:addChainLink and GarbageQueue:finalizeCurrentChain instead

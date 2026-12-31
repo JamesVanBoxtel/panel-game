@@ -80,6 +80,13 @@ CREATE TABLE IF NOT EXISTS PlayerBanList(
   banSeen TIME TIMESTAMP,
   FOREIGN KEY(publicPlayerID) REFERENCES Player(publicPlayerID)
 );
+
+CREATE TABLE IF NOT EXISTS PlayerHandicap(
+  publicPlayerID INTEGER PRIMARY KEY NOT NULL,
+  healthMultiplier REAL NOT NULL,
+  attackMultiplier REAL NOT NULL,
+  FOREIGN KEY(publicPlayerID) REFERENCES Player(publicPlayerID)
+);
 ]]
 
 local insertPlayerStatement = assert(db:prepare("INSERT OR IGNORE INTO Player(privatePlayerID, username) VALUES (?, ?)"))
@@ -141,6 +148,39 @@ function PADatabase:insertPlayerELOChange(privatePlayerID, rating, gameID)
   insertPlayerELOChangeStatement:bind_values(privatePlayerID, rating or 1500, gameID)
   insertPlayerELOChangeStatement:step()
   if insertPlayerELOChangeStatement:reset() ~= sqlite3.OK then
+    logger.error(self.db:errmsg())
+    return false
+  end
+  return true
+end
+
+local selectHandicapStatement = assert(db:prepare("SELECT healthMultiplier, attackMultiplier FROM PlayerHandicap WHERE publicPlayerID = (SELECT publicPlayerID FROM Player WHERE privatePlayerID = ?)"))
+-- Retrieves the player's handicap
+---@param privatePlayerID privateUserId
+---@return Handicap? # nil if none was saved yet
+function PADatabase:getHandicap(privatePlayerID)
+  selectHandicapStatement:bind_values(privatePlayerID)
+  local handicap = nil
+  for row in selectHandicapStatement:nrows() do
+    handicap = row
+    break
+  end
+  if selectHandicapStatement:reset() ~= sqlite3.OK then
+    logger.error(self.db:errmsg())
+    return nil
+  end
+  return handicap
+end
+
+local saveHandicapStatement = assert(db:prepare("INSERT OR REPLACE INTO PlayerHandicap(publicPlayerID, healthMultiplier, attackMultiplier) VALUES ((SELECT publicPlayerID FROM Player WHERE privatePlayerID = ?), ?, ?)"))
+-- Saves the player's handicap in place of the one they had
+---@param privatePlayerID privateUserId
+---@param handicap Handicap
+---@return boolean success if the handicap was saved
+function PADatabase:saveHandicap(privatePlayerID, handicap)
+  saveHandicapStatement:bind_values(privatePlayerID, handicap.healthMultiplier, handicap.attackMultiplier)
+  saveHandicapStatement:step()
+  if saveHandicapStatement:reset() ~= sqlite3.OK then
     logger.error(self.db:errmsg())
     return false
   end

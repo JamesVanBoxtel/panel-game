@@ -20,4 +20,8 @@ function ChosenLevels:getShownLevel(player)
   return player.level
 end
 
+-- Does nothing, as a match changes no player's choice
+function ChosenLevels:onMatchEnded()
+end
+
 return ChosenLevels

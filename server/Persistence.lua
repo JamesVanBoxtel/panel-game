@@ -130,6 +130,18 @@ function Persistence.getPlayerInfo(privateUserId)
   return PADatabase:getPlayerFromPrivateID(privateUserId)
 end
 
+---@param userId privateUserId
+---@return Handicap? # nil if none was saved yet
+function Persistence.getHandicap(userId)
+  return PADatabase:getHandicap(userId)
+end
+
+---@param userId privateUserId
+---@param handicap Handicap
+function Persistence.persistHandicap(userId, handicap)
+  PADatabase:saveHandicap(userId, handicap)
+end
+
 ---@return number seed
 function Persistence.getCsprngSeed()
   return FileIO.read_csprng_seed_file()

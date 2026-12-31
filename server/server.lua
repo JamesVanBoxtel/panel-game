@@ -375,7 +375,7 @@ function Server:openFreeForAllRoom(playersPerMatch)
   local room = Room(self.roomNumberIndex, {}, GameModes.createFreeForAll(maxPlayers), nil, self.clock, {
     name = "Free for all",
     intermission = MatchCountdown(maxPlayers, self.clock),
-    levels = LeagueHealthLevels(self.leaderboard),
+    levels = LeagueHealthLevels(self.leaderboard, self.persistence),
   })
   self:addRoom(room)
   return room

@@ -6,7 +6,7 @@ local InputBundle = require("common.network.InputBundle")
 -- Sends the server the inputs and the result of a match played on this client
 ---@class MatchMessageSender
 ---@field sendInput fun(self: MatchMessageSender, input: string, playerNumber: integer) an account has one player, so NetClient ignores the number
----@field sendMatchResult fun(self: MatchMessageSender, matchNumber: integer, places: integer[], gameOverClock: integer?)
+---@field sendMatchResult fun(self: MatchMessageSender, matchNumber: integer, places: integer[], performances: ReportedPerformance[], gameOverClock: integer?)
 
 -- Connects an online match on this client to the server, which passes on every player's inputs in bundles.
 -- The inputs of players on this client are played at once and are final when they come back in a bundle.
@@ -94,14 +94,32 @@ function MatchServerConnection:update()
   end
 end
 
+-- Returns what the player of a stack did in a match that ended
+---@param match Match
+---@param stack Stack
+---@return ReportedPerformance
+function MatchServerConnection.getPerformance(match, stack)
+  local lastFrame = match.gameOverClock or stack.clock
+  if stack.game_over_clock > 0 then
+    lastFrame = math.min(stack.game_over_clock, lastFrame)
+  end
+  return {
+    framesSurvived = lastFrame,
+    healthLeft = stack.health,
+    garbagePanelsSent = stack.outgoingGarbage:countPanelsPushed(),
+  }
+end
+
 -- Reports how the match ended on this client, if anyone on it played
 function MatchServerConnection:reportResult()
   if next(self.isLocalStackStillIn) and not self.match.aborted then
-    local places = {}
-    for i in ipairs(self.match.stacks) do
+    local places, performances = {}, {}
+    for i, stack in ipairs(self.match.stacks) do
+      ---@cast stack -SimulatedStack
       places[i] = self.match:getPlaceOfStack(i)
+      performances[i] = MatchServerConnection.getPerformance(self.match, stack)
     end
-    self.messageSender:sendMatchResult(self.matchNumber, places, self.match.gameOverClock)
+    self.messageSender:sendMatchResult(self.matchNumber, places, performances, self.match.gameOverClock)
   end
 end
 

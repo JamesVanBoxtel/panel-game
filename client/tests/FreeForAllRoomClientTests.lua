@@ -40,8 +40,8 @@ local function createNetClient(test)
   function netClient:sendInput(input)
     assert(test.serverRoom.game):receiveInput(test.bob, input)
   end
-  function netClient:sendMatchResult(matchNumber, places, gameOverClock)
-    deliverToServer(test, ClientProtocol.sendMatchResult(test.room.roomNumber, matchNumber, places, gameOverClock))
+  function netClient:sendMatchResult(matchNumber, places, performances, gameOverClock)
+    deliverToServer(test, ClientProtocol.sendMatchResult(test.room.roomNumber, matchNumber, places, performances, gameOverClock))
   end
   function netClient:sendFreeForAllSettings()
     deliverToServer(test, ClientProtocol.sendPlayerSettings(ServerMessages.toServerMenuState(GAME.localPlayer)))

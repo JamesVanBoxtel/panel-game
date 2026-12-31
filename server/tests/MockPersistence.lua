@@ -76,6 +76,16 @@ function MockPersistence.getPlayerInfo(privateUserId)
   end
 end
 
+---@param userId privateUserId
+---@return Handicap?
+function MockPersistence.getHandicap(userId)
+end
+
+---@param userId privateUserId
+---@param handicap Handicap
+function MockPersistence.persistHandicap(userId, handicap)
+end
+
 ---@return number seed
 function MockPersistence.getCsprngSeed()
   return 12345
