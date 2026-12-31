@@ -417,3 +417,17 @@ local function testTheServersPlayersComeBackAsOnlinePlayers()
 end
 
 testTheServersPlayersComeBackAsOnlinePlayers()
+
+local function testJoiningTheFreeForAllRoomKeepsTheChosenInputMethod()
+  withStandInLocalPlayer(function()
+    local netClient, socket = onlineClientLastHeardFromBeforeTheDeadline()
+    GAME.localPlayer:setInputMethod("touch")
+
+    netClient:joinFreeForAllRoom(1)
+
+    assert(GAME.localPlayer.settings.inputMethod == "touch", "joining the room changed the player's input method")
+    assert(table.concat(socket.sent):find('"inputMethod":"controller"', 1, true), "the server should hear of a controller")
+  end)
+end
+
+testJoiningTheFreeForAllRoomKeepsTheChosenInputMethod()

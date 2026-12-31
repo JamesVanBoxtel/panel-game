@@ -40,6 +40,7 @@ end
 ---@field garbageSource ClientStack The stack the garbage assets are used from, unless the garbage names its sender
 ---@field garbageSourcesByIndex ClientStack[] every stack that sends this one garbage, by the index of its engine stack
 ---@field isAudible boolean if the stack plays sounds and counts for the danger music
+---@field hasTaunts boolean if the player of the stack can taunt
 ---@field labelOriginY number what the theme's positions beside the stack count from
 ---@field assets IngameAssetPack
 ---@field renderIndex integer determines the position of the stack and how some elements are rendered
@@ -83,6 +84,7 @@ function(self, args)
 
   self.garbageSourcesByIndex = {}
   self.isAudible = true
+  self.hasTaunts = true
   self.danger_music = false
   self.combo_chain_play = nil
 

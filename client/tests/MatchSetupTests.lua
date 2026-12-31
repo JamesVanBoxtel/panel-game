@@ -39,15 +39,15 @@ local function testEachModeOffersItsSettings()
   logger.trace("passed test testEachModeOffersItsSettings")
 end
 
--- Puzzles are picked in a menu of their own
-local function testEveryModeButPuzzlesHasASetup()
+-- Puzzles are picked in a menu of their own, and the free for all room starts its matches by itself
+local function testEveryModeButPuzzlesAndFreeForAllHasASetup()
   for _, id in pairs(GameModes.IDs) do
-    if id ~= GameModes.IDs.ONE_PLAYER_PUZZLE then
+    if id ~= GameModes.IDs.ONE_PLAYER_PUZZLE and id ~= GameModes.IDs.FREE_FOR_ALL then
       local title = MatchSetup.getForMode(GameModes.getPreset(id)).title
       assert(loc(title) ~= title, id .. "'s title " .. title .. " is not localized")
     end
   end
-  logger.trace("passed test testEveryModeButPuzzlesHasASetup")
+  logger.trace("passed test testEveryModeButPuzzlesAndFreeForAllHasASetup")
 end
 
 local function testARoomThatSetsTheLevelOffersNone()
@@ -134,7 +134,7 @@ local function testChallengeNamesItsDifficultyAndStage()
 end
 
 testEachModeOffersItsSettings()
-testEveryModeButPuzzlesHasASetup()
+testEveryModeButPuzzlesAndFreeForAllHasASetup()
 testARoomThatSetsTheLevelOffersNone()
 testAClassicPlayerStartsOnTheModesOwnPreset()
 testChangingTheStyleGoesBackToTheLevelAndDifficultyPicked()

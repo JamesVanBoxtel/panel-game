@@ -126,6 +126,7 @@ function PuzzleGameScene:customLoad()
   local stack = playerStack
 
   stack:moveToCenterPosition()
+  stack.hasTaunts = false
 
   -- the pause screen covers the match, so what is drawn over the match hides with it
   self.match:connectSignal("pauseChanged", self, function(subscriber, match)
@@ -407,11 +408,6 @@ end
 ---@return boolean
 function PuzzleGameScene:isTimeShown()
   return false
-end
-
--- Disable taunt sounds in puzzle mode
-function PuzzleGameScene:shouldDisableTauntSounds()
-  return true
 end
 
 function PuzzleGameScene:feedQueuedInput()

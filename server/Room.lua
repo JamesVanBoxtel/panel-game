@@ -2,23 +2,43 @@ local class = require("common.lib.class")
 local logger = require("common.lib.logger")
 local ServerProtocol = require("common.network.ServerProtocol")
 local GameModes = require("common.data.GameModes")
-local LevelPresets = require("common.data.LevelPresets")
 local ModeRating = require("common.data.ModeRating")
 local tableUtils = require("common.lib.tableUtils")
-local ServerPlayer = require("server.Player")
 local Signal = require("common.lib.signal")
 local ServerGame = require("server.Game")
+local CharacterSelect = require("server.CharacterSelect")
+local ChosenLevels = require("server.ChosenLevels")
 
 ---@alias roomNumber integer
 
--- Object that represents a current session of play between two connections
--- Players alternate between the character select state and playing, and spectators can join and leave
+-- What a room does between its matches: it says when one starts, who plays it and what everyone hears about the room.
+---@class Intermission
+---@field roomState string what the lobby shows about the room between matches
+---@field onPlayersChanged fun(self: Intermission, room: Room) called when the room is made and when a player joins or leaves
+---@field onPlayerSettingsUpdate fun(self: Intermission, room: Room, player: ServerPlayer)
+---@field getNextMatchTime fun(self: Intermission): number a time of the clock, math.huge if no match starts by itself
+---@field takeMatchPlayers fun(self: Intermission, room: Room): ServerPlayer[] who plays the match that starts now
+---@field onMatchEnded fun(self: Intermission, room: Room, game: ServerGame)
+---@field onMatchDropped fun(self: Intermission, room: Room, abortMessage: table, sender: ServerPlayer?) called after a match without
+--- a result, with what to tell everyone but the sender
+
+-- The level data the players of a room play with.
+---@class RoomLevels
+---@field createLevelData fun(self: RoomLevels, player: ServerPlayer): LevelData
+---@field getShownLevel fun(self: RoomLevels, player: ServerPlayer): integer
+
+---@class RoomSetup
+---@field name string
+---@field intermission Intermission
+---@field levels RoomLevels
+
+-- A session of matches. Players challenged each other to it and it closes when one of them leaves, or it is open and players join
+-- and leave as they like. Its intermission and levels say what else differs between rooms.
 ---@class Room : Signal
 ---@field players ServerPlayer[]
 ---@field leaderboard Leaderboard?
 ---@field name string
 ---@field roomNumber roomNumber
----@field stage string? stage for the game, randomly picked from both players
 ---@field spectators ServerPlayer[] array of spectator connection objects
 ---@field win_counts integer[] win counts by player number
 ---@field ratings table[] ratings by player number
@@ -28,8 +48,11 @@ local ServerGame = require("server.Game")
 ---@field gameModeId GameModeID
 ---@field ranked boolean if the next match is anticipated to be ranked 
 ---@field rankedReasons string[]
+---@field isOpen boolean if players can join and leave, which closes a room otherwise
+---@field intermission Intermission
+---@field levels RoomLevels
 ---@field package clock fun(): number
----@overload fun(roomNumber: integer, players: ServerPlayer[], gameMode: GameMode, leaderboard: Leaderboard?, clock: (fun(): number)): Room
+---@overload fun(roomNumber: integer, players: ServerPlayer[], gameMode: GameMode, leaderboard: Leaderboard?, clock: (fun(): number), openSetup: RoomSetup?): Room
 local Room = class(
 ---@param self Room
 ---@param roomNumber integer
@@ -37,38 +60,29 @@ local Room = class(
 ---@param gameMode table -- only the data portion of the game mode
 ---@param leaderboard Leaderboard?
 ---@param clock fun(): number the current time in seconds
-function(self, roomNumber, players, gameMode, leaderboard, clock)
-  self.players = players
+---@param openSetup RoomSetup? what an open room does its own way, nil for players who challenged each other
+function(self, roomNumber, players, gameMode, leaderboard, clock, openSetup)
+  self.players = {}
   self.leaderboard = leaderboard
   self.clock = clock
   self.roomNumber = roomNumber
-  self.name = table.concat(tableUtils.map(self.players, function(p) return p.name end), " vs ")
+  self.isOpen = openSetup ~= nil
+  local setup = openSetup or {
+    name = table.concat(tableUtils.map(players, function(p) return p.name end), " vs "),
+    intermission = CharacterSelect(),
+    levels = ChosenLevels(),
+  }
+  self.name = setup.name
+  self.intermission = setup.intermission
+  self.levels = setup.levels
   self.spectators = {}
   self.win_counts = {}
   self.ratings = {}
   self.matchCount = 0
   self.gameMode = GameModes.getJSONData(gameMode)
 
-  for i, player in ipairs(self.players) do
-    player:connectSignal("settingsUpdated", self, self.onPlayerSettingsUpdate)
-    player:addToRoom(self)
-    self.win_counts[i] = 0
-    if leaderboard then
-      local rating = ModeRating.getShownRating(leaderboard:getRating(player) or 0)
-      local placementProgress = leaderboard:getPlacementProgress(player)
-      self.ratings[i] = {
-        old = rating,
-        new = rating,
-        difference = 0,
-        placement_match_progress = placementProgress
-      }
-      if placementProgress then
-        self.ratings[i].league = leaderboard:getLeagueName(nil)
-      else
-        self.ratings[i].league = leaderboard:getLeagueName(rating)
-      end
-    end
-    player.cursor = "__Ready"
+  for i, player in ipairs(players) do
+    self:insertPlayer(player)
     player.player_number = i
   end
 
@@ -79,10 +93,7 @@ function(self, roomNumber, players, gameMode, leaderboard, clock)
     self.rankedReasons = {}
   end
 
-  self:prepare_character_select()
-
-  local message = ServerProtocol.createRoom(self)
-  self:broadcastJson(message)
+  self.intermission:onPlayersChanged(self)
 
   Signal.turnIntoEmitter(self)
   self:createSignal("matchStart")
@@ -91,76 +102,115 @@ function(self, roomNumber, players, gameMode, leaderboard, clock)
 end
 )
 
-
-function Room:onPlayerSettingsUpdate(player)
-  if self:getState() == "character select" then
-    if self.leaderboard then
-      logger.debug("about to check for rating_adjustment_approval for " .. player.name)
-      self.ranked, self.rankedReasons = self:rating_adjustment_approved()
-      self:broadcastJson(ServerProtocol.updateRankedStatus(self.roomNumber, self.ranked, self.rankedReasons))
-    end
-
-    if tableUtils.trueForAll(self.players, ServerPlayer.isReady) then
-      self:start_match()
+-- Puts the player into the room, without wins and with their rating in a room that counts for one
+---@param player ServerPlayer
+function Room:insertPlayer(player)
+  self.players[#self.players + 1] = player
+  local index = #self.players
+  player:connectSignal("settingsUpdated", self, self.onPlayerSettingsUpdate)
+  player:addToRoom(self)
+  self.win_counts[index] = 0
+  local leaderboard = self.leaderboard
+  if leaderboard then
+    local rating = ModeRating.getShownRating(leaderboard:getRating(player) or 0)
+    local placementProgress = leaderboard:getPlacementProgress(player)
+    self.ratings[index] = {
+      old = rating,
+      new = rating,
+      difference = 0,
+      placement_match_progress = placementProgress
+    }
+    if placementProgress then
+      self.ratings[index].league = leaderboard:getLeagueName(nil)
     else
-      local settings = player:getSettings()
-      local msg = ServerProtocol.settingsUpdate(player, settings)
-      self:broadcastJson(msg, player)
+      self.ratings[index].league = leaderboard:getLeagueName(rating)
     end
   end
 end
 
+-- Adds a player to the open room. Sends everyone else the inputs that are due first, as the new player gets those with the replay.
+---@param player ServerPlayer
+function Room:addPlayer(player)
+  local game = self.game
+  if game then
+    game:sendDueMessagesToRoom(self)
+  end
+  self:insertPlayer(player)
+  logger.info(player.name .. " joined " .. self.name .. ", which has " .. #self.players .. " players now")
+  self.intermission:onPlayersChanged(self)
+  if game then
+    player:sendJson(game:createLoadMessage(self.roomNumber))
+  end
+end
+
+-- Takes the player out of the open room, giving up for them if they are in the running match
+---@param player ServerPlayer
+---@param reason string?
+function Room:removePlayer(player, reason)
+  local index = tableUtils.indexOf(self.players, player)
+  assert(index, player.name .. " isn't in room " .. self.name)
+  local game = self.game
+  if game then
+    game:removePlayer(player)
+  end
+  table.remove(self.players, index)
+  table.remove(self.win_counts, index)
+  self.disconnectSignal(player, "settingsUpdated", self)
+  player:removeFromRoom(self, reason)
+  logger.info(player.name .. " left " .. self.name .. ", which has " .. #self.players .. " players now")
+  self.intermission:onPlayersChanged(self)
+end
+
+---@param player ServerPlayer
+function Room:onPlayerSettingsUpdate(player)
+  self.intermission:onPlayerSettingsUpdate(self, player)
+end
+
+-- Starts a match of the players the intermission chooses and makes everyone in the room load it
 function Room:start_match()
   self.matchCount = self.matchCount + 1
   logger.info("Starting match " .. self.matchCount .. " for " .. self.roomNumber .. " " .. self.name)
 
-  for _, player in ipairs(self.players) do
-    player.wantsReady = false
-  end
-
-  local stageIndex = math.random(1, #self.players)
-  self.stageId = self.players[stageIndex].stage
-
+  local matchPlayers = self.intermission:takeMatchPlayers(self)
+  local stageId = tableUtils.getRandomElement(matchPlayers).stage
   local isRanked = self:rating_adjustment_approved()
-  local game = ServerGame(self.players, self.matchCount, self.gameMode, self.stageId, isRanked, self.clock())
-  for i, player in ipairs(self.players) do
-    game:addStackToReplay(i, player.levelData or LevelPresets.getModern(player.level), player.level, self.win_counts[i])
+  local gameMode = self:getMatchGameMode(#matchPlayers)
+  local game = ServerGame(matchPlayers, self.matchCount, gameMode, stageId, isRanked, self.clock())
+  for i, player in ipairs(matchPlayers) do
+    local winCount = self.win_counts[tableUtils.indexOf(self.players, player)]
+    game:addStackToReplay(i, self.levels:createLevelData(player), self.levels:getShownLevel(player), winCount)
   end
   self.game = game
   self:broadcastJson(game:createLoadMessage(self.roomNumber))
 
-  for i, player in ipairs(self.players) do
-    player:setup_game()
-  end
-
-  for _, v in pairs(self.spectators) do
-    v:setup_game()
+  for _, player in ipairs(matchPlayers) do
+    player:setState("playing")
   end
 
   self:emitSignal("matchStart")
 end
 
-function Room:prepare_character_select()
-  logger.debug("Called Server.lua Room.character_select")
-  for _, player in ipairs(self.players) do
-    player.state = "character select"
-    player.cursor = "__Ready"
-    player.ready = false
+-- Returns the room's game mode for a match of that many players, with a team for each of them in a free for all
+---@param playerCount integer
+---@return table # only the data portion of the game mode
+function Room:getMatchGameMode(playerCount)
+  if GameModes.nameToGameModeId[self.gameMode.name] ~= GameModes.IDs.FREE_FOR_ALL then
+    return self.gameMode
   end
+  return GameModes.getJSONData(GameModes.createFreeForAll(playerCount))
 end
 
 -- Returns what the lobby shows about the room
----@return PlayerState | "closed"
+---@return string # "playing" or "paused" during a match, "closed", or what the room does between matches
 function Room:getState()
-  if #self.players == 0 then
+  if #self.players == 0 and not self.isOpen then
     return "closed"
-  elseif self.players[1].state == "character select" then
-    return "character select"
-  elseif self.players[1].state == "playing" then
-    return "playing"
-  else
-    return self.players[1].state
+  elseif not self.game then
+    return self.intermission.roomState
+  elseif #self.players == 1 and self.players[1].state == "paused" then
+    return "paused"
   end
+  return "playing"
 end
 
 -- Adds the spectator, who gets a running match's inputs until now with its replay, so everyone else gets them first
@@ -305,7 +355,7 @@ function Room:handleTaunt(message, sender)
   self:broadcastJson(msg, sender)
 end
 
--- Ends the match with the result the clients reported and returns the room to character select
+-- Ends the match with the result the clients reported
 ---@param game ServerGame
 function Room:endMatch(game)
   game:finish()
@@ -331,8 +381,7 @@ function Room:endMatch(game)
   end
   logger.debug("*******************************\n")
 
-  self:prepare_character_select()
-  self:broadcastJson(ServerProtocol.gameResult(game, self))
+  self.intermission:onMatchEnded(self, game)
 end
 
 -- Counts the match for every winner who is still in the room
@@ -357,27 +406,42 @@ function Room:getNextUpdateTime()
   if game then
     return game:getNextUpdateTime()
   end
-  return math.huge
+  return self.intermission:getNextMatchTime()
 end
 
--- Moves the match on and ends it when it is over. A player who doesn't load in time or falls too far behind voids it,
--- so that a bad connection changes nobody's rating.
+-- Moves the running match on, or starts the next one when its time has come
 function Room:update()
-  local game = self.game
-  if not game then
-    return
+  local now = self.clock()
+  if self.game then
+    self:updateGame(self.game, now)
+  elseif now >= self.intermission:getNextMatchTime() then
+    self:start_match()
+  end
+end
+
+-- Moves the match on and ends it when it is over. A player who doesn't load in time or falls too far behind is out of it.
+-- With only one opponent that voids it instead, so that a bad connection decides no match.
+---@param game ServerGame
+---@param now number
+function Room:updateGame(game, now)
+  game:updateClock(now)
+  local latePlayers = game:findPlayersOutOfStep()
+  if #latePlayers > 0 then
+    if #game.players <= 2 then
+      self:voidMatchOfLatePlayer(latePlayers[1])
+      return
+    end
+    for _, player in ipairs(latePlayers) do
+      logger.info(player:describeForLog() .. " gives up match " .. game.matchNumber .. " in room " .. self.roomNumber
+                  .. ", their inputs don't arrive in time")
+      game:giveUpForPlayer(player)
+    end
+    game:updateClock(now)
   end
 
-  local now = self.clock()
-  game:updateClock(now)
-  local latePlayer = game:findPlayersOutOfStep()[1]
-  if latePlayer then
-    self:voidMatchOfLatePlayer(latePlayer)
-  else
-    game:sendDueMessagesToRoom(self)
-    if game:isOver(now) then
-      self:endMatch(game)
-    end
+  game:sendDueMessagesToRoom(self)
+  if game:isOver(now) then
+    self:endMatch(game)
   end
 end
 
@@ -387,8 +451,7 @@ function Room:voidMatchOfLatePlayer(latePlayer)
   local descriptions = tableUtils.map(self.players, function(player) return player:describeForLog() end)
   logger.warn("Match voided in room " .. self.roomNumber .. ", the inputs of " .. latePlayer.name .. " don't arrive in time: "
               .. table.concat(descriptions, ", "))
-  self:broadcastJson(ServerProtocol.sendGameAbort(latePlayer, "latency_error"))
-  self:endAbortedGame()
+  self:endAbortedGame(ServerProtocol.sendGameAbort(latePlayer, "latency_error"))
 end
 
 -- Ends the match if the sender is its only player. With two players the sender gives up, and nobody wins if both do.
@@ -399,8 +462,7 @@ function Room:handleGameAbort(sender)
     logger.warn(self.roomNumber .. ": Ignored an abort from " .. sender.name .. ", as no game is running")
   elseif #self.players == 1 then
     logger.debug(sender.name .. " aborted the game")
-    self:broadcastJson(ServerProtocol.sendGameAbort(sender), sender)
-    self:endAbortedGame()
+    self:endAbortedGame(ServerProtocol.sendGameAbort(sender), sender)
   else
     -- aborts in multiplayer room are a bigger deal so we should log them as info
     logger.info(sender.name .. " aborted the game, which counts as a loss for them")
@@ -410,20 +472,22 @@ end
 
 -- Gives up on the match after an error in it or while its result was saved, and tells everyone that it has no result
 function Room:dropMatch()
-  self:broadcastJson(ServerProtocol.sendGameAbort({name = "the server"}, "server_error"))
+  local abortMessage = ServerProtocol.sendGameAbort({name = "the server"}, "server_error")
   if self.game then
-    self:endAbortedGame()
+    self:endAbortedGame(abortMessage)
   else
-    self:prepare_character_select()
+    self.intermission:onMatchDropped(self, abortMessage)
   end
 end
 
--- Returns the room to character select from a game that ends without a result
-function Room:endAbortedGame()
+-- Ends the running match without a result
+---@param abortMessage table what everyone in the room but the sender may be told
+---@param sender ServerPlayer?
+function Room:endAbortedGame(abortMessage, sender)
   local game = self.game
   self.game = nil
   self:emitSignal("matchEnd", game)
-  self:prepare_character_select()
+  self.intermission:onMatchDropped(self, abortMessage, sender)
 end
 
 function Room:togglePause(sender, paused)

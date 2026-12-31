@@ -750,9 +750,4 @@ function GameBaseScene:isTimeShown()
   return true
 end
 
--- Override this method in subclasses to disable taunt sounds
-function GameBaseScene:shouldDisableTauntSounds()
-  return false
-end
-
 return GameBaseScene

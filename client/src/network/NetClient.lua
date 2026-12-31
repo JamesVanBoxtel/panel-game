@@ -158,6 +158,7 @@ local function processLeaveRoomMessage(self, message)
   if room then
     -- the room is no longer ours from here on, so shutting it down doesn't ask the server to leave it again
     self.room = nil
+    self.matchCountdown = nil
     self.state = states.ONLINE
 
     local match = room.match
@@ -289,6 +290,25 @@ local function handleGameAbort(self, gameAbortMessage)
   end
 end
 
+-- Takes over the state of the free for all room, opening it when it is the first one since the client asked to join
+---@param self NetClient
+---@param message { roomNumber: integer, freeForAllRoomUpdate: FreeForAllRoomUpdate }
+local function processFreeForAllRoomUpdate(self, message)
+  local countdown = self.matchCountdown
+  if not countdown then
+    self.pendingResponses.spectateResponse = nil
+    resetLobbyData(self)
+    self.room, countdown = BattleRoom.createFreeForAll(message.roomNumber)
+    self.matchCountdown = countdown
+    GAME.battleRoom = self.room
+    GAME.navigationStack:push(countdown.scene)
+  end
+  countdown:receiveUpdate(message.freeForAllRoomUpdate)
+  if not message.freeForAllRoomUpdate.isMatchRunning then
+    self:setState(states.ROOM)
+  end
+end
+
 -- Loads the match the server sent, enters it and tells the server that it has loaded
 ---@param self NetClient
 ---@param message { matchLoad: { matchNumber: integer, replay: table, hasBegun: boolean } }
@@ -344,7 +364,7 @@ end
 local MESSAGE_KEYS = {
   "create_room", "lobbyStateV2", "challengeUpdate", "spectate_request_granted", "menu_state",
   "ranked_match_approved", "leave_room", "taunt", "gameResult", "spectators", "gameAbort", "pingUpdate",
-  "logoutRequest", INPUT_BUNDLE, "matchLoad", "matchBegin",
+  "logoutRequest", INPUT_BUNDLE, "freeForAllRoomUpdate", "matchLoad", "matchBegin",
 }
 
 local function createListener(self, messageType, callback)
@@ -368,6 +388,7 @@ local function createListeners(self)
   messageListeners.gameAbort = createListener(self, "gameAbort", handleGameAbort)
   messageListeners.pingUpdate = createListener(self, "pingUpdate", processPingUpdate)
   messageListeners.logoutRequest = createListener(self, "logoutRequest", processLogoutRequest)
+  messageListeners.freeForAllRoomUpdate = createListener(self, "freeForAllRoomUpdate", processFreeForAllRoomUpdate)
   messageListeners.matchLoad = createListener(self, "matchLoad", processMatchLoad)
   messageListeners.matchBegin = createListener(self, "matchBegin", processMatchBegin)
   messageListeners[INPUT_BUNDLE] = createListener(self, INPUT_BUNDLE, processInputBundle)
@@ -440,6 +461,7 @@ end
 ---@field leavingRoomListeners table<string, MessageListener>
 ---@field listenersByState table<NetClientStates, table<string, MessageListener>> the listeners each state hands its messages to
 ---@field room BattleRoom?
+---@field matchCountdown ClientMatchCountdown? the one of the free for all room, nil in any other room
 ---@field lobbyDataV2 PersonalizedLobbyDataV2
 ---@field serverTimeDelta integer in seconds
 ---@field pings table<PublicPlayerID, PingSummary>? each player's ping in the latest ping update, nil until one arrives
@@ -460,6 +482,7 @@ local NetClient = class(function(self)
     create_room = messageListeners.create_room,
     challengeUpdate = messageListeners.challengeUpdate,
     spectate_request_granted = messageListeners.spectate_request_granted,
+    freeForAllRoomUpdate = messageListeners.freeForAllRoomUpdate,
     pingUpdate = messageListeners.pingUpdate,
     logoutRequest = messageListeners.logoutRequest,
   }
@@ -468,6 +491,7 @@ local NetClient = class(function(self)
     ranked_match_approved = messageListeners.ranked_match_approved,
     leave_room = messageListeners.leave_room,
     matchLoad = messageListeners.matchLoad,
+    freeForAllRoomUpdate = messageListeners.freeForAllRoomUpdate,
     spectators = messageListeners.spectators,
     gameResult = messageListeners.gameResult,
     pingUpdate = messageListeners.pingUpdate,
@@ -480,6 +504,7 @@ local NetClient = class(function(self)
     leave_room = messageListeners.leave_room,
     taunt = messageListeners.taunt,
     matchLoad = messageListeners.matchLoad,
+    freeForAllRoomUpdate = messageListeners.freeForAllRoomUpdate,
     spectators = messageListeners.spectators,
     gameResult = messageListeners.gameResult,
     gameAbort = messageListeners.gameAbort,
@@ -502,6 +527,7 @@ local NetClient = class(function(self)
   }
 
   self.room = nil
+  self.matchCountdown = nil
 
   Signal.turnIntoEmitter(self)
   self:createSignal("lobbyStateUpdate")
@@ -525,6 +551,7 @@ function NetClient:leaveRoom()
     -- the server keeps sending messages for the room until it hears of the leave, and none of them may reach the room
     -- the server's confirmation of the leave puts the client back in ONLINE, see processLeaveConfirmation
     self.room = nil
+    self.matchCountdown = nil
     self:setState(states.LEAVING_ROOM)
   end
 end
@@ -580,6 +607,23 @@ function NetClient:withdrawChallengeForId(opponentId, gameModeId)
     self.lobbyDataV2.outgoingChallenges[opponentId][gameModeId] = false
     self:emitSignal("lobbyStateV2Update", self.lobbyDataV2)
   end
+end
+
+-- Joins the free for all room with the local player's settings
+---@param roomNumber integer
+function NetClient:joinFreeForAllRoom(roomNumber)
+  self:sendFreeForAllSettings()
+  self:requestSpectate(roomNumber)
+end
+
+-- Sends the local player's settings for the free for all room, always with the input method usual on the device
+function NetClient:sendFreeForAllSettings()
+  local menuState = ServerMessages.toServerMenuState(GAME.localPlayer)
+  menuState.inputMethod = "controller"
+  if system.isMobileOS() then
+    menuState.inputMethod = "touch"
+  end
+  self.tcpClient:sendRequest(ClientMessages.sendPlayerSettings(menuState))
 end
 
 -- Tells the server that this client has loaded the match
@@ -736,6 +780,7 @@ end
 ---@param voluntary boolean if the disconnect happened through player intent or not
 function NetClient:disconnect(voluntary)
   self.room = nil
+  self.matchCountdown = nil
   self.tcpClient:resetNetwork()
   self:setState(states.OFFLINE)
   resetLobbyData(self)

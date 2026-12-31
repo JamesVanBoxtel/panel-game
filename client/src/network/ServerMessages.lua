@@ -100,6 +100,8 @@ function ServerMessages.sanitizeRoomMessage(message)
     }
   elseif message.type == "gameAbort" then
     return { gameAbort = true, source = message.content.source, reason = message.content.reason }
+  elseif message.type == "freeForAllRoomUpdate" then
+    return { freeForAllRoomUpdate = message.content, roomNumber = message.senderId }
   elseif message.type == "matchLoad" then
     message.content.replay = ReplayV3.createFromTable(message.content.replay, false)
     return { matchLoad = message.content }

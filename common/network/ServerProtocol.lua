@@ -231,6 +231,32 @@ function ServerProtocol.createRoom(room)
 end
 
 
+-- Tells a client who is in a free for all room, whether a match runs in it and when the next one starts
+---@param room Room
+---@param secondsUntilMatch number? nil during a match and while there are too few players for one
+---@return {messageType: table, messageText: ServerMessage}
+function ServerProtocol.updateFreeForAllRoom(room, secondsUntilMatch)
+  local players = {}
+  for i, player in ipairs(room.players) do
+    players[i] = {
+      name = player.name,
+      publicId = player.publicPlayerID,
+      winCount = room.win_counts[i],
+      characterId = player.character,
+    }
+  end
+
+  return {
+    messageType = msgTypes.jsonMessage,
+    messageText = {
+      sender = "room",
+      senderId = room.roomNumber,
+      type = "freeForAllRoomUpdate",
+      content = {players = players, secondsUntilMatch = secondsUntilMatch, isMatchRunning = room.game ~= nil},
+    },
+  }
+end
+
 -- Tells a player or spectator to load a match, with every input until now in its replay.
 -- The clock starts with beginMatch, once every player answered with sendMatchLoaded or time is up.
 ---@param roomNumber integer
