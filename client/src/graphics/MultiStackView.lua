@@ -131,8 +131,9 @@ function MultiStackView:updateLayout()
   local showsWinCounts = opponentCount <= MAX_OPPONENTS_WITH_WIN_COUNTS
   local isShowingOtherWinCounts = showsWinCounts ~= self.showsWinCounts
   local showsHealth = tableUtils.trueForAny(needed, function(stack) return stack:hasHealthToSpare() end)
+  local showsHandicaps = tableUtils.trueForAny(needed, function(stack) return stack.player.handicap ~= nil end)
   local layoutWidth, layoutHeight = math.max(width, StackGridLayout.MIN_CANVAS_WIDTH), math.max(height, consts.CANVAS_HEIGHT)
-  local grid = StackGridLayout.getGrid(layoutWidth, layoutHeight, groupSizes, showsWinCounts, showsHealth)
+  local grid = StackGridLayout.getGrid(layoutWidth, layoutHeight, groupSizes, showsWinCounts, showsHealth, showsHandicaps)
   local isClearlyLarger = grid.sizes.scale >= self.gridScale * MIN_GRID_GROWTH_TO_MOVE_STACKS
   if hasNewStack or isShowingOtherWinCounts or not isCanvasCurrent or isClearlyLarger then
     self.gridStacks = needed

@@ -1,5 +1,6 @@
 local DateFormat = require("client.src.DateFormat")
 local GraphicsUtil = require("client.src.graphics.graphics_util")
+local HandicapStyle = require("client.src.graphics.HandicapStyle")
 local StackLayout = require("client.src.graphics.StackLayout")
 local Theme = require("client.src.mods.Theme")
 
@@ -8,6 +9,9 @@ local FRAME_EDGE = 3.3
 local HEART_HEIGHT_SHARE = 0.5
 local HEALTH_GAP = 2.5
 local HEART_WEIGHT = 0.3
+local HANDICAP_ICON_SHARE = 0.85
+local HANDICAP_ICON_OPACITY = 0.8
+local HANDICAP_TEXT_COLOR = {0.84, 0.87, 0.96}
 
 local PLATE_COLOR = {0.06, 0.07, 0.2}
 local PLATE_BORDER_COLOR = {0.12, 0.29, 0.79}
@@ -237,6 +241,44 @@ function MatchPlates.getNameText(stack, placeBeforeName)
     return DateFormat.formatOrdinal(placeBeforeName) .. "  " .. stack.player.name
   end
   return stack.player.name
+end
+
+-- Draws a handicap in small: a heart with the percentage of the usual health, garbage with that of the usual attacks
+---@param handicap Handicap
+---@param centerX number
+---@param centerY number
+---@param maxWidth number it is drawn smaller to fit
+---@param fontSize integer
+function MatchPlates.drawHandicap(handicap, centerX, centerY, maxWidth, fontSize)
+  local images = GAME.theme.images
+  local font = GAME.theme:getFont(Theme.FONT_NAMES.STRONG, fontSize)
+  local parts = {
+    {icon = images.IMG_heart, multiplier = handicap.healthMultiplier},
+    {icon = images.IMG_gpm, multiplier = handicap.attackMultiplier},
+  }
+  local iconSize = fontSize * HANDICAP_ICON_SHARE
+  local gap = fontSize * 0.25
+  local partGap = fontSize * 0.7
+  local width = partGap
+  for _, part in ipairs(parts) do
+    part.text = HandicapStyle.getPercent(part.multiplier) .. "%"
+    part.textWidth = font:getWidth(part.text)
+    width = width + iconSize + gap + part.textWidth
+  end
+
+  love.graphics.push("transform")
+  love.graphics.translate(centerX, centerY)
+  love.graphics.scale(math.min(1, maxWidth / width))
+  local x = -width / 2
+  for _, part in ipairs(parts) do
+    local iconWidth, iconHeight = part.icon:getDimensions()
+    GraphicsUtil.setColor(1, 1, 1, HANDICAP_ICON_OPACITY)
+    GraphicsUtil.draw(part.icon, x, -iconSize / 2, 0, iconSize / iconWidth, iconSize / iconHeight)
+    x = x + iconSize + gap
+    GraphicsUtil.printWithinWidth(part.text, font, x, 0, part.textWidth, 0, HANDICAP_TEXT_COLOR)
+    x = x + part.textWidth + partGap
+  end
+  love.graphics.pop()
 end
 
 -- Draws the place a stack's team finished in where its health was, in an area of a framed plate.

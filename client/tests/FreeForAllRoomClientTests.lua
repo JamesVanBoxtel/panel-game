@@ -248,6 +248,25 @@ local function testTheHandicapIsShownOnJoiningAndAfterAMatch()
   logger.trace("passed test testTheHandicapIsShownOnJoiningAndAfterAMatch")
 end
 
+local function testTheMatchKnowsEveryonesHandicap()
+  runInRoom(function(test)
+    join(test, test.bob)
+    join(test, test.alice)
+    local handicap = test.levels.handicaps:getHandicap(test.alice.userId)
+    handicap.healthMultiplier, handicap.attackMultiplier = 1.5, 1.21
+    advance(test, 15.1)
+    handicap.healthMultiplier, handicap.attackMultiplier = 1, 1
+    local match = assert(test.room.match)
+    local bobs, alices = assert(match.players[1].handicap), assert(match.players[2].handicap)
+    assertEqual(bobs.healthMultiplier, 1, "Bob's health")
+    assertEqual(alices.healthMultiplier, 1.5, "Alice's health")
+    assertEqual(alices.attackMultiplier, 1.21, "Alice's attacks")
+    local handicapInReplay = assert(match.stacks[2]:toReplayMetadata(2).handicap)
+    assertEqual(handicapInReplay.healthMultiplier, 1.5, "Alice's health in the client's replay")
+  end)
+  logger.trace("passed test testTheMatchKnowsEveryonesHandicap")
+end
+
 -- Bob's inputs reach the server last, so his match is decided by a bundle and not by a frame it runs
 local function testAMatchDecidedByTheLastBundleIsReported()
   runInRoom(function(test)
@@ -405,6 +424,7 @@ end
 testTheRoomShowsWhoIsInItAndWhatItWaitsFor()
 testMatchesFollowEachOther()
 testTheHandicapIsShownOnJoiningAndAfterAMatch()
+testTheMatchKnowsEveryonesHandicap()
 testAMatchDecidedByTheLastBundleIsReported()
 testAPlayerWhoLeftWatchesTheirMatchAfterJoiningAgain()
 testAPlayerWhoLeftWhileLoadingOnlyWatches()

@@ -180,7 +180,8 @@ function Room:start_match()
   local game = ServerGame(matchPlayers, self.matchCount, gameMode, stageId, isRanked, self.clock())
   for i, player in ipairs(matchPlayers) do
     local winCount = self.win_counts[tableUtils.indexOf(self.players, player)]
-    game:addStackToReplay(i, self.levels:createLevelData(player), self.levels:getShownLevel(player), winCount)
+    local levels = self.levels
+    game:addStackToReplay(i, levels:createLevelData(player), levels:getShownLevel(player), winCount, levels:getHandicap(player))
   end
   self.game = game
   self:broadcastJson(game:createLoadMessage(self.roomNumber))

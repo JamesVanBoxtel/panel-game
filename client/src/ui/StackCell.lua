@@ -38,7 +38,8 @@ function(self, options)
     match = self.match,
     width = sizes.stackWidth,
     healthHeight = sizes.healthHeight,
-    nameHeight = sizes.nameHeight
+    nameHeight = sizes.nameHeight,
+    handicapHeight = sizes.handicapHeight
   }))
 end, UiElement)
 

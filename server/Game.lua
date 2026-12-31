@@ -104,12 +104,13 @@ end
 ---@param levelData LevelData
 ---@param level integer display property for the level data
 ---@param winCount integer how many matches the player won in the room so far
-function Game:addStackToReplay(playerNumber, levelData, level, winCount)
+---@param handicap Handicap? the one the level data was made with
+function Game:addStackToReplay(playerNumber, levelData, level, winCount, handicap)
   local player = self.players[playerNumber]
 
   self.replay.stacks[playerNumber] = ReplayV3.createStack(levelData, StackBehaviours.getDefault(), player.inputMethod, "")
   local metadata = ReplayV3.createStackMetadata(playerNumber, player.character, player.panels_dir, winCount)
-  ReplayV3.addPlayerToMetadata(metadata, player.name, player.publicPlayerID, levelData, level)
+  ReplayV3.addPlayerToMetadata(metadata, player.name, player.publicPlayerID, levelData, level, handicap)
   self.replay.metadata.stacks[playerNumber] = metadata
 end
 

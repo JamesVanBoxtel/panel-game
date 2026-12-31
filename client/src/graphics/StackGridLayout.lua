@@ -23,7 +23,8 @@ local StackGridLayout = {}
 ---@field telegraphHeight integer of the room above a stack
 ---@field healthHeight integer of the health or place below a stack, 0 if none is shown there
 ---@field nameHeight integer of the name below the health, 0 where names would be too small to read
----@field rowGap integer below the name
+---@field handicapHeight integer of the handicap below the name, 0 if none is shown there
+---@field rowGap integer below the plates
 ---@field stackGap integer between the stacks of a group
 ---@field groupGap integer added to the gaps between groups, beside and above each other
 ---@field winCountHeight integer of the room above each row, 0 if no win counts are shown
@@ -36,6 +37,7 @@ local STACK_GAP = 5
 local ROW_GAP = 4
 local GROUP_GAP = 30
 local NAME_HEIGHT = 20
+local HANDICAP_HEIGHT = 14
 
 StackGridLayout.WIN_COUNT_HEIGHT = 22
 StackGridLayout.MARGINS = {left = 548, right = 6, top = 52, bottom = 6}
@@ -86,6 +88,7 @@ end
 ---@class UnscaledStackGridSizes
 ---@field healthHeight number at a gfxScale of 1
 ---@field nameHeight number at a gfxScale of 1
+---@field handicapHeight number at a gfxScale of 1
 ---@field groupGap number at a gfxScale of 1, 0 if no group has several stacks
 ---@field winCountHeight integer in canvas units
 
@@ -103,6 +106,7 @@ local function getSizesAtScale(unscaledSizes, scaleStep)
     telegraphHeight = toEvenPoints(Telegraph.HEIGHT_ABOVE_STACK * scale),
     healthHeight = toEvenPoints(math.min(unscaledSizes.healthHeight * scale, StackLayout.HEALTH_AREA_HEIGHT * StackLayout.USUAL_SCALE)),
     nameHeight = toEvenPoints(unscaledSizes.nameHeight * scale),
+    handicapHeight = toEvenPoints(unscaledSizes.handicapHeight * scale),
     stackGap = math.max(MIN_STACK_GAP, toEvenPoints(STACK_GAP * scale)),
     rowGap = toEvenPoints(ROW_GAP * scale),
     groupGap = toEvenPoints(unscaledSizes.groupGap * scale),
@@ -127,7 +131,7 @@ local function areRowsFitting(rows, sizes, width, height)
       return false
     end
     rowsHeight = rowsHeight + sizes.winCountHeight + sizes.telegraphHeight + sizes.stackHeight + sizes.healthHeight + sizes.nameHeight
-                   + sizes.rowGap
+                   + sizes.handicapHeight + sizes.rowGap
     if i > 1 and row.startsGroup then
       rowsHeight = rowsHeight + sizes.groupGap
     end
@@ -167,12 +171,16 @@ end
 ---@param groupSizes integer[] how many stacks each group has
 ---@param showsWinCounts boolean whether to leave room above the stacks for win counts
 ---@param showsHealth boolean whether to leave room below the stacks for their health
+---@param showsHandicaps boolean whether to leave room below the names for handicaps
 ---@return StackGrid
-function StackGridLayout.getGrid(canvasWidth, canvasHeight, groupSizes, showsWinCounts, showsHealth)
+function StackGridLayout.getGrid(canvasWidth, canvasHeight, groupSizes, showsWinCounts, showsHealth, showsHandicaps)
   local margins = StackGridLayout.MARGINS
   local width = canvasWidth - margins.left - margins.right
   local height = canvasHeight - margins.top - margins.bottom
-  local unscaledSizes = {healthHeight = 0, nameHeight = NAME_HEIGHT, groupGap = 0, winCountHeight = 0}
+  local unscaledSizes = {healthHeight = 0, nameHeight = NAME_HEIGHT, handicapHeight = 0, groupGap = 0, winCountHeight = 0}
+  if showsHandicaps then
+    unscaledSizes.handicapHeight = HANDICAP_HEIGHT
+  end
   if showsWinCounts then
     unscaledSizes.winCountHeight = StackGridLayout.WIN_COUNT_HEIGHT
   end
@@ -191,6 +199,7 @@ function StackGridLayout.getGrid(canvasWidth, canvasHeight, groupSizes, showsWin
   local scaleStep, rows = getLargestFittingRows(width, height, groupSizes, unscaledSizes)
   if scaleStep < MIN_SCALE_STEP_WITH_NAMES then
     unscaledSizes.nameHeight = 0
+    unscaledSizes.handicapHeight = 0
     unscaledSizes.healthHeight = healthHeight
     scaleStep, rows = getLargestFittingRows(width, height, groupSizes, unscaledSizes)
   end

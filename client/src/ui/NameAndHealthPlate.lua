@@ -8,13 +8,16 @@ local StackLayout = require("client.src.graphics.StackLayout")
 local Theme = require("client.src.mods.Theme")
 
 local NAME_FONT_SIZE = 26
+local HANDICAP_FONT_SIZE = 14
+local NAME_RISE_OVER_HANDICAP = 7
+local HANDICAP_DROP = 15
 
 ---@class NameAndHealthPlateOptions : UiElementOptions
 ---@field stack PlayerStack|ChallengeModePlayerStack
 ---@field match ClientMatch? to show the place of the stack once it has one
 
--- One plate below a stack of the usual size and its multibar, with its name and, if it has more than 1, its health at the outer
--- end. The place of a stack that is out replaces its health, and that of a winner is before the name.
+-- One plate below a stack of the usual size and its multibar, with its name over its handicap and, if it has more than 1, its health
+-- at the outer end. The place of a stack that is out replaces its health, and that of a winner is before the name.
 -- It floats there in a parent that covers the canvas, so it is created once the stack has its place.
 ---@class NameAndHealthPlate : UiElement
 ---@field stack PlayerStack|ChallengeModePlayerStack
@@ -71,8 +74,14 @@ function NameAndHealthPlate:drawSelf()
     MatchPlates.drawFramedPlate(stack, left, top, width, height)
   end
   local font = GAME.theme:getFont(Theme.FONT_NAMES.STRONG, NAME_FONT_SIZE)
-  GraphicsUtil.printWithinWidth(MatchPlates.getNameText(stack, place), font, (nameLeft + nameRight) / 2, centerY, nameRight - nameLeft, 0.5,
-                           MatchPlates.getNameColor(stack))
+  local nameCenterX, nameWidth, nameCenterY = (nameLeft + nameRight) / 2, nameRight - nameLeft, centerY
+  local handicap = stack.player.handicap
+  if handicap then
+    nameCenterY = centerY - NAME_RISE_OVER_HANDICAP
+    MatchPlates.drawHandicap(handicap, nameCenterX, centerY + HANDICAP_DROP, nameWidth, HANDICAP_FONT_SIZE)
+  end
+  GraphicsUtil.printWithinWidth(MatchPlates.getNameText(stack, place), font, nameCenterX, nameCenterY, nameWidth, 0.5,
+                                MatchPlates.getNameColor(stack))
 end
 
 return NameAndHealthPlate

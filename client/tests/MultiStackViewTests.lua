@@ -293,6 +293,24 @@ end
 
 testTheWinnerStillShowsTheirHealth()
 
+local function testEveryPlayersHandicapIsShown()
+  local match = createIdleMatch(3)
+  for i, player in ipairs(match.players) do
+    player.handicap = {healthMultiplier = i / 2, attackMultiplier = 1 + i / 10}
+  end
+  skipDrawingOfCharacters(match)
+  local view = assert(match.multiStackView)
+  view.gridStacks = {}
+  view:updateLayout()
+  local texts = countWrittenTexts(function() view:render() end)
+  match:deinit()
+  for _, percent in ipairs({"50%", "100%", "150%", "110%", "120%", "130%"}) do
+    assert(texts[percent] == 1, percent .. " is written " .. (texts[percent] or 0) .. " times")
+  end
+end
+
+testEveryPlayersHandicapIsShown()
+
 local function testPlacesAreShownWithoutHealthToo()
   for _, playerCount in ipairs({4, 80}) do
     local match = createIdleMatch(playerCount)
@@ -435,7 +453,7 @@ local function testNothingInTheGridOverlapsOrLeavesTheCanvas()
     for _, size in ipairs(canvasSizes) do
       for _, showsHealth in ipairs({true, false}) do
         local width, height = size[1], size[2]
-        view:layOutGrid(StackGridLayout.getGrid(width, height, groupSizes, view.showsWinCounts, showsHealth), width, height)
+        view:layOutGrid(StackGridLayout.getGrid(width, height, groupSizes, view.showsWinCounts, showsHealth, showsHealth), width, height)
         local elements = MatchDrawingTestingUtils.findElements(view.rootElement, "StackCell")
         assert(#elements == stackCount)
         for _, elementType in ipairs({"WinCountPlate", "TimePlate", "NameAndHealthPlate"}) do

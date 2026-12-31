@@ -1,9 +1,14 @@
 local class = require("common.lib.class")
 local GraphicsUtil = require("client.src.graphics.graphics_util")
 local HandicapLimits = require("common.data.HandicapLimits")
+local HandicapStyle = require("client.src.graphics.HandicapStyle")
 local Layout = require("client.src.ui.Layout")
 local Notification = require("client.src.ui.Notification")
 local Theme = require("client.src.mods.Theme")
+
+local HEALTH_COLOR = {0.93, 0.27, 0.42}
+local ATTACK_COLOR = {1, 0.74, 0.2}
+local getPercent = HandicapStyle.getPercent
 
 local HOLD_SECONDS = 3.8
 local SECONDS_BEFORE_CHANGES = 0.35
@@ -28,8 +33,6 @@ local CHANGE_WIDTH = 74
 local ARROW_SIZE = 10
 
 local TRACK_COLOR = {0.05, 0.07, 0.15}
-local HEALTH_COLOR = {0.93, 0.27, 0.42}
-local ATTACK_COLOR = {1, 0.74, 0.2}
 local RAISED_COLOR = {0.4, 0.92, 0.5}
 local LOWERED_COLOR = {1, 0.58, 0.32}
 local UNCHANGED_COLOR = {0.65, 0.7, 0.82}
@@ -108,12 +111,6 @@ function HandicapCard:animateContent(animator, delay)
       changeDelay = changeDelay + SECONDS_BETWEEN_CHANGES
     end
   end
-end
-
----@param multiplier number
----@return integer
-local function getPercent(multiplier)
-  return math.round(multiplier * 100)
 end
 
 -- Returns where a multiplier is on the meter's bar, on which every doubling is equally long

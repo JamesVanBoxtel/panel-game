@@ -328,6 +328,7 @@ function Player.createFromReplayMetadata(stackMetadata)
   player:setWinCount(stackMetadata.wins)
   player:setPanels(stackMetadata.panelId)
   player:setCharacter(stackMetadata.characterId)
+  player.handicap = stackMetadata.handicap
   if stackMetadata.level then
     player:setStyle(GameModes.Styles.MODERN)
     player:setLevel(stackMetadata.level)
