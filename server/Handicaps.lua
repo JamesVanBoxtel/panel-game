@@ -1,5 +1,6 @@
 local class = require("common.lib.class")
 local HandicapLimits = require("common.data.HandicapLimits")
+local JsonSafePrecision = require("common.data.JsonSafePrecision")
 local logger = require("common.lib.logger")
 
 local ADJUSTMENT_SPEED = 0.5
@@ -38,6 +39,17 @@ function Handicaps:getHandicap(userId)
     self.handicapsByUserId[userId] = handicap
   end
   return handicap
+end
+
+-- Returns the player's handicap as it is now, to be sent to clients
+---@param userId privateUserId
+---@return Handicap
+function Handicaps:createHandicapToSend(userId)
+  local handicap = self:getHandicap(userId)
+  return {
+    healthMultiplier = JsonSafePrecision.toSafePrecision(handicap.healthMultiplier),
+    attackMultiplier = JsonSafePrecision.toSafePrecision(handicap.attackMultiplier),
+  }
 end
 
 -- Returns how long the player survived. One who was still in would have gone on until their health ran out as fast as before.

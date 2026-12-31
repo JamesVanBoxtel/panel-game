@@ -258,6 +258,7 @@ local allTests = {
   "client.tests.BattleRoomLifecycleTests",
   "client.tests.NetClientTests",
   "client.tests.MatchServerConnectionTests",
+  "client.tests.HandicapCardTests",
   "client.tests.FreeForAllRoomClientTests",
   "client.tests.LoginRoutineTests",
   "client.tests.NotificationCenterTests",

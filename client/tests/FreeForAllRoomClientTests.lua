@@ -3,8 +3,11 @@ local BattleRoom = require("client.src.BattleRoom")
 local ClientProtocol = require("common.network.ClientProtocol")
 local FreeForAllRoomScene = require("client.src.scenes.FreeForAllRoomScene")
 local KeyDataEncoding = require("common.data.KeyDataEncoding")
+local LeagueHealthLevels = require("server.LeagueHealthLevels")
 local logger = require("common.lib.logger")
 local MainMenuScene = require("client.src.scenes.MainMenuScene")
+local MockPersistence = require("server.tests.MockPersistence")
+local NotificationCenter = require("client.src.ui.NotificationCenter")
 local NetworkProtocol = require("common.network.NetworkProtocol")
 local SceneRecorder = require("client.tests.SceneRecorder")
 local ServerMessages = require("client.src.network.ServerMessages")
@@ -19,11 +22,13 @@ local assertEqual = TestUtils.assertEqual
 ---@class RoomTest
 ---@field server Server
 ---@field serverRoom Room
+---@field levels LeagueHealthLevels the server room's
 ---@field alice ServerPlayer
 ---@field bob ServerPlayer the player on this client
 ---@field room BattleRoom
 ---@field countdown ClientMatchCountdown
 ---@field navigationStack NavigationStack
+---@field handicapCards HandicapCard[] the cards the room showed, oldest first
 ---@field leaveCount integer how often the client told the server that it leaves
 
 ---@param test RoomTest
@@ -101,6 +106,8 @@ local function runInRoom(testFunction)
     local serverRoom = server:openFreeForAllRoom()
     test.server = server
     test.serverRoom = serverRoom
+    test.levels = LeagueHealthLevels(nil, MockPersistence)
+    serverRoom.levels = test.levels
     test.bob = ServerTesting.login(server, ServerTesting.players[1])
     test.alice = ServerTesting.login(server, ServerTesting.players[2])
     ServerTesting.clearOutgoingMessages({test.bob, test.alice})
@@ -108,6 +115,13 @@ local function runInRoom(testFunction)
     GAME.localPlayer.publicId = test.bob.publicPlayerID
     local netClient = GAME.netClient
     GAME.netClient = createNetClient(test)
+    local notificationCenter = GAME.notificationCenter
+    test.handicapCards = {}
+    GAME.notificationCenter = NotificationCenter({})
+    ---@param card HandicapCard
+    GAME.notificationCenter.add = function(_, card)
+      test.handicapCards[#test.handicapCards + 1] = card
+    end
     test.room, test.countdown = BattleRoom.createFreeForAll(serverRoom.roomNumber)
     GAME.netClient.room = test.room
     stack:push(test.countdown.scene)
@@ -117,6 +131,7 @@ local function runInRoom(testFunction)
 
     test.room:shutdown()
     GAME.netClient = netClient
+    GAME.notificationCenter = notificationCenter
     GAME.localPlayer.publicId = publicId
   end)
 end
@@ -193,6 +208,44 @@ local function testMatchesFollowEachOther()
     assertEqual(#test.navigationStack.scenes, 3, "Scenes on the stack with the second match shown")
   end)
   logger.trace("passed test testMatchesFollowEachOther")
+end
+
+-- Returns what the newest handicap card shows of a multiplier, and checks how many cards there have been
+---@param test RoomTest
+---@param cardCount integer
+---@param meterNumber integer 1 for health, 2 for attacks
+---@return HandicapMeter
+local function getMeterOfNewestCard(test, cardCount, meterNumber)
+  assertEqual(#test.handicapCards, cardCount, "Handicap cards shown")
+  return test.handicapCards[cardCount].meters[meterNumber]
+end
+
+local function testTheHandicapIsShownOnJoiningAndAfterAMatch()
+  runInRoom(function(test)
+    join(test, test.bob)
+    assertEqual(getMeterOfNewestCard(test, 1, 1).current, 1, "Health on joining")
+    assertEqual(getMeterOfNewestCard(test, 1, 1).previous, nil, "Earlier health on joining")
+    join(test, test.alice)
+    advance(test, 15.1)
+    sendAlicesLoaded(test)
+    assertEqual(#test.handicapCards, 1, "Handicap cards while a match runs")
+
+    local handicap = test.levels.handicaps:getHandicap(test.bob.userId)
+    handicap.healthMultiplier, handicap.attackMultiplier = 1.1, 1.21
+    test.serverRoom:endMatch(assert(test.serverRoom.game))
+    deliverToClient(test)
+    local health, attacks = getMeterOfNewestCard(test, 2, 1), getMeterOfNewestCard(test, 2, 2)
+    assertEqual(health.previous, 1, "Health before the match")
+    assertEqual(health.shown, 1, "Health the animation starts at")
+    assertEqual(health.current, 1.1, "Health after the match")
+    assertEqual(attacks.current, 1.21, "Attacks after the match")
+
+    test.serverRoom.intermission:onPlayersChanged(test.serverRoom)
+    deliverToClient(test)
+    assertEqual(#test.handicapCards, 2, "Handicap cards after an update without a match")
+    handicap.healthMultiplier, handicap.attackMultiplier = 1, 1
+  end)
+  logger.trace("passed test testTheHandicapIsShownOnJoiningAndAfterAMatch")
 end
 
 -- Bob's inputs reach the server last, so his match is decided by a bundle and not by a frame it runs
@@ -351,6 +404,7 @@ end
 
 testTheRoomShowsWhoIsInItAndWhatItWaitsFor()
 testMatchesFollowEachOther()
+testTheHandicapIsShownOnJoiningAndAfterAMatch()
 testAMatchDecidedByTheLastBundleIsReported()
 testAPlayerWhoLeftWatchesTheirMatchAfterJoiningAgain()
 testAPlayerWhoLeftWhileLoadingOnlyWatches()

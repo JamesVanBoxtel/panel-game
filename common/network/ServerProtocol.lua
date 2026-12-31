@@ -243,6 +243,7 @@ function ServerProtocol.updateFreeForAllRoom(room, secondsUntilMatch)
       publicId = player.publicPlayerID,
       winCount = room.win_counts[i],
       characterId = player.character,
+      handicap = room.levels:getHandicap(player),
     }
   end
 

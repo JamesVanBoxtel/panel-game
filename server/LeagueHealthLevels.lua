@@ -62,6 +62,13 @@ function LeagueHealthLevels:getShownLevel()
   return LEVEL
 end
 
+-- Returns the player's handicap as it is now, to be sent to clients
+---@param player ServerPlayer
+---@return Handicap
+function LeagueHealthLevels:getHandicap(player)
+  return self.handicaps:createHandicapToSend(player.userId)
+end
+
 -- Adjusts the handicaps to how everyone did in the match
 ---@param game ServerGame
 function LeagueHealthLevels:onMatchEnded(game)

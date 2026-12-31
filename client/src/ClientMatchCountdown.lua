@@ -2,6 +2,7 @@ local class = require("common.lib.class")
 local tableUtils = require("common.lib.tableUtils")
 local FreeForAllRoomScene = require("client.src.scenes.FreeForAllRoomScene")
 local Player = require("client.src.Player")
+local HandicapCard = require("client.src.ui.HandicapCard")
 
 -- Shows who is in a room between matches the server starts by itself, one after the other. Who joined since the last one started
 -- watches until the next.
@@ -9,6 +10,8 @@ local Player = require("client.src.Player")
 ---@field scene FreeForAllRoomScene shown between the matches
 ---@field isMatchRunning boolean if the server runs a match
 ---@field nextMatchTime number? the love.timer time the next match starts at, nil while none is set
+---@field package handicap Handicap? the local player's, nil until the server first told it
+---@field package isHandicapDue boolean if the server's next word on the local player's handicap is shown, as they joined or played
 ---@field package room BattleRoom
 ---@field package shownMatch ClientMatch? the match whose scene is above the room's, which may have ended already
 ---@overload fun(room: BattleRoom): ClientMatchCountdown
@@ -18,11 +21,12 @@ local ClientMatchCountdown = class(
 function(self, room)
   self.room = room
   self.isMatchRunning = false
+  self.isHandicapDue = true
   self.scene = FreeForAllRoomScene({battleRoom = room, countdown = self})
 end)
 
 ---@class FreeForAllRoomUpdate
----@field players {name: string, publicId: PublicPlayerID, winCount: integer, characterId: string}[]
+---@field players {name: string, publicId: PublicPlayerID, winCount: integer, characterId: string, handicap: Handicap?}[]
 ---@field secondsUntilMatch number?
 ---@field isMatchRunning boolean
 
@@ -40,6 +44,9 @@ function ClientMatchCountdown:receiveUpdate(update)
     end
     player:setWinCount(playerInfo.winCount)
     players[i] = player
+    if playerInfo.handicap and player.publicId == GAME.localPlayer.publicId then
+      self:receiveHandicap(playerInfo.handicap, update.isMatchRunning)
+    end
   end
   self.room.players = players
   self.isMatchRunning = update.isMatchRunning
@@ -48,6 +55,19 @@ function ClientMatchCountdown:receiveUpdate(update)
     self.nextMatchTime = love.timer.getTime() + update.secondsUntilMatch
   end
   self.scene:showRoom()
+end
+
+-- Shows the local player's handicap when they join, and what a match changed about it when one they played ended
+---@param handicap Handicap
+---@param isMatchRunning boolean
+function ClientMatchCountdown:receiveHandicap(handicap, isMatchRunning)
+  local previous = self.handicap
+  local isChangeStillToCome = previous ~= nil and isMatchRunning
+  self.handicap = handicap
+  if self.isHandicapDue and not isChangeStillToCome then
+    self.isHandicapDue = false
+    GAME.notificationCenter:add(HandicapCard({handicap = handicap, previousHandicap = previous}))
+  end
 end
 
 -- Does nothing, as the server counts down and the room loads the mods
@@ -91,6 +111,7 @@ end
 ---@param player Player
 function ClientMatchCountdown:giveControlsToPlayer(player)
   player.isLocal = true
+  self.isHandicapDue = true
   if player.settings.inputMethod == "touch" then
     player.inputConfiguration = GAME.input.getTouchInputConfiguration()
   else

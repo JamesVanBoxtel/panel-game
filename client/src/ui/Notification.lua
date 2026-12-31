@@ -87,7 +87,14 @@ function Notification:onResize()
       :oncomplete(function()
         self.finished = true
       end)
+    self:animateContent(slide.animator, slide.delay + ENTER_SECONDS)
   end
+end
+
+-- Animates what the card holds once the card is in its place, which nothing does unless a subclass wants it
+---@param animator Animator
+---@param delay number seconds until the card is in its place
+function Notification:animateContent(animator, delay)
 end
 
 -- Draws the notification moved right by how far it still has to slide in or has slid out

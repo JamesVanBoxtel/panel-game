@@ -26,6 +26,7 @@ local ChosenLevels = require("server.ChosenLevels")
 ---@class RoomLevels
 ---@field createLevelData fun(self: RoomLevels, player: ServerPlayer): LevelData
 ---@field getShownLevel fun(self: RoomLevels, player: ServerPlayer): integer
+---@field getHandicap fun(self: RoomLevels, player: ServerPlayer): Handicap? the one in their level data, nil without handicaps
 ---@field onMatchEnded fun(self: RoomLevels, game: ServerGame) called before the intermission hears that the match ended
 
 ---@class RoomSetup
